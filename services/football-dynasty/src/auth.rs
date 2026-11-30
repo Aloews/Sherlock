@@ -77,7 +77,11 @@ fn verify_telegram_init_data(
 
     let mut fields = BTreeMap::<String, String>::new();
     for (key, value) in form_urlencoded::parse(init_data.as_bytes()) {
-        if key.is_empty() || fields.insert(key.into_owned(), value.into_owned()).is_some() {
+        if key.is_empty()
+            || fields
+                .insert(key.into_owned(), value.into_owned())
+                .is_some()
+        {
             return Err(VerifyError::Invalid);
         }
     }
@@ -94,16 +98,13 @@ fn verify_telegram_init_data(
         .and_then(|value| value.parse::<i64>().ok())
         .filter(|value| *value > 0)
         .ok_or(VerifyError::Invalid)?;
-    if auth_date > now_unix.saturating_add(30)
-        || now_unix.saturating_sub(auth_date) > 24 * 60 * 60
+    if auth_date > now_unix.saturating_add(30) || now_unix.saturating_sub(auth_date) > 24 * 60 * 60
     {
         return Err(VerifyError::Invalid);
     }
 
-    let user: Value = serde_json::from_str(
-        fields.get("user").ok_or(VerifyError::Invalid)?,
-    )
-    .map_err(|_| VerifyError::Invalid)?;
+    let user: Value = serde_json::from_str(fields.get("user").ok_or(VerifyError::Invalid)?)
+        .map_err(|_| VerifyError::Invalid)?;
     let telegram_id = user
         .get("id")
         .and_then(Value::as_i64)
