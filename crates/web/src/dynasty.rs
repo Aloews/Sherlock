@@ -56,10 +56,9 @@ fn save_and_set(
     set_campaign: WriteSignal<Option<Campaign>>,
     set_notice: WriteSignal<Option<String>>,
 ) -> Result<(), String> {
-    let persistence_result = save_campaign(&campaign);
-    set_campaign.set(Some(campaign));
-    match persistence_result {
+    match save_campaign(&campaign) {
         Ok(()) => {
+            set_campaign.set(Some(campaign));
             set_notice.set(None);
             Ok(())
         }
