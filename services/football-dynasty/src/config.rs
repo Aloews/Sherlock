@@ -6,6 +6,7 @@ pub struct Config {
     pub migration_database_url: Option<String>,
     pub max_connections: u32,
     pub allowed_origin: String,
+    pub telegram_bot_token: String,
     pub run_migrations: bool,
 }
 
@@ -23,6 +24,10 @@ impl Config {
             env::var("POSTGRES_URL_NON_POOLING").ok(),
         )?;
         let allowed_origin = required("FD_ALLOWED_ORIGIN")?;
+        let telegram_bot_token = required("FD_TELEGRAM_BOT_TOKEN")?;
+        if telegram_bot_token.trim().is_empty() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "FD_TELEGRAM_BOT_TOKEN must not be empty").into());
+        }
         let run_migrations = env::var("FD_RUN_MIGRATIONS")
             .unwrap_or_else(|_| "false".to_owned())
             .parse::<bool>()
@@ -53,6 +58,7 @@ impl Config {
             migration_database_url,
             max_connections,
             allowed_origin,
+            telegram_bot_token,
             run_migrations,
         })
     }
