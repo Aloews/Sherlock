@@ -762,7 +762,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                             let heir_id = heir.id.clone();
                                             let heir_label = format!("{} · {} лет", heir.full_name, heir.age);
                                             view! {
-                                                <button type="button" class="dynasty-cloud-succession-choice"
+                                                <button type="button" class="dynasty-cloud-succession-choice" data-heir-id=heir.id.clone()
                                                     on:click=move |_| {
                                                         #[cfg(target_arch = "wasm32")]
                                                         if let Some(init_data) = auth_data.get() {
