@@ -8,9 +8,9 @@ The service is deployed independently from the static WebAssembly frontend and u
 
 ## Identity boundary
 
-The imported API accepts Telegram Mini App `initData` in `x-tg-init-data`. It obtains the owner identity only through its server-side verifier, currently backed by `public.tg_validate_init_data(text)`. A browser-supplied Telegram ID is never trusted.
+The imported API accepts Telegram Mini App `initData` in `x-tg-init-data`. It verifies Telegram's HMAC-SHA-256 signature in Rust using `FD_TELEGRAM_BOT_TOKEN` from the backend secret environment, rejects duplicate fields, and enforces a 24-hour auth-date window with a 30-second future-clock tolerance. A browser-supplied Telegram ID is never trusted.
 
-Before production, provision a new database and a production-grade verifier backed by a bot token stored only in the new service's secret store. The bundled database integration test creates a deliberately rejecting stub function; it is test-only and must never be deployed.
+Before production, provision a dedicated database and configure `FD_TELEGRAM_BOT_TOKEN` in the backend secret store. The database does not store or validate the bot token.
 
 ## Data boundary
 
