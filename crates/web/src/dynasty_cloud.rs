@@ -492,6 +492,65 @@ pub fn DynastyCloudPanel() -> impl IntoView {
         }
     };
 
+    let advance_month = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let Some(init_data) = auth_data.get() else {
+                set_notice.set(Some("Telegram авторизация недоступна.".into()));
+                return;
+            };
+            let id = selected_id.get();
+            if id.is_empty() {
+                set_notice.set(Some("Сначала выберите серверную кампанию.".into()));
+                return;
+            }
+            let set_selected_detail = set_selected_detail;
+            let set_notice = set_notice;
+            wasm_bindgen_futures::spawn_local(async move {
+                let body = r#"{"days":31}"#.to_string();
+                match api_request::<serde_json::Value>(
+                    &init_data,
+                    "POST",
+                    &format!("/api/v1/campaigns/{id}/time/advance"),
+                    Some(body),
+                    Some(idempotency_key("month")),
+                )
+                .await
+                {
+                    Ok(_) => match api_request::<CampaignDetail>(
+                        &init_data,
+                        "GET",
+                        &format!("/api/v1/campaigns/{id}"),
+                        None,
+                        None,
+                    )
+                    .await
+                    {
+                        Ok(detail) => {
+                            let succession_pending = detail.campaign.status == "succession_pending";
+                            set_selected_detail.set(Some(detail));
+                            if succession_pending {
+                                match load_eligible_heirs(&init_data, &id).await {
+                                    Ok(heirs) => set_eligible_heirs.set(heirs),
+                                    Err(error) => set_notice.set(Some(error)),
+                                }
+                            } else {
+                                set_eligible_heirs.set(Vec::new());
+                            }
+                            match load_world_events(&init_data, &id).await {
+                                Ok(events) => set_world_events.set(events),
+                                Err(error) => set_notice.set(Some(error)),
+                            }
+                            set_notice.set(Some("Игровое время продвинуто на 31 день.".into()));
+                        }
+                        Err(error) => set_notice.set(Some(error)),
+                    },
+                    Err(error) => set_notice.set(Some(error)),
+                }
+            });
+        }
+    };
+
     let add_heir = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
@@ -737,7 +796,8 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                     <div><span>"АКТИВНАЯ КАМПАНИЯ"</span><strong>{detail.campaign.name.clone()}</strong></div>
                     <p>{format!("{} · сезон {} · {}", detail.campaign.status, detail.campaign.current_year, detail.campaign.game_date)}</p>
                     <div class="dynasty-cloud-actions">
-                        <button type="button" on:click=advance_day>"Продвинуть игровой день"</button>
+                        <button type="button" on:click=advance_day>"Продвинуть день"</button>
+                        <button type="button" on:click=advance_month>"Продвинуть 31 день"</button>
                         <label class="dynasty-cloud-heir">
                             <input type="text" maxlength="80" prop:value=move || heir_name.get()
                                 on:input=move |event| set_heir_name.set(event_target_value(&event))/>
