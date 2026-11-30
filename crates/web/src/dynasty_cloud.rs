@@ -33,7 +33,6 @@ struct WorldEventSummary {
 
 #[derive(Clone, Debug, Deserialize)]
 struct EligibleHeir {
-    #[cfg(target_arch = "wasm32")]
     id: String,
     full_name: String,
     age: i32,
