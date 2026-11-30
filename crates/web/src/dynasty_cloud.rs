@@ -556,6 +556,9 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                     } else {
                         events.into_iter().map(|event| {
                             let event_id = event.id.clone();
+                            let help_event_id = event_id.clone();
+                            let report_event_id = event_id.clone();
+                            let ignore_event_id = event_id.clone();
                             let is_respondable = event.event_type == "theft_near_club" && event.state == "known";
                             let title = event.event_type.replace('_', " ");
                             let day = event.game_day;
@@ -573,19 +576,19 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                                 <button type="button" on:click=move |_| {
                                                     #[cfg(target_arch = "wasm32")]
                                                     if let Some(init_data) = auth_data.get() {
-                                                        respond_world_event(init_data, selected_id.get(), event_id.clone(), "help".into(), set_world_events, set_notice);
+                                                        respond_world_event(init_data, selected_id.get(), help_event_id.clone(), "help".into(), set_world_events, set_notice);
                                                     }
                                                 }>"Помочь"</button>
                                                 <button type="button" on:click=move |_| {
                                                     #[cfg(target_arch = "wasm32")]
                                                     if let Some(init_data) = auth_data.get() {
-                                                        respond_world_event(init_data, selected_id.get(), event_id.clone(), "report".into(), set_world_events, set_notice);
+                                                        respond_world_event(init_data, selected_id.get(), report_event_id.clone(), "report".into(), set_world_events, set_notice);
                                                     }
                                                 }>"Сообщить"</button>
                                                 <button type="button" on:click=move |_| {
                                                     #[cfg(target_arch = "wasm32")]
                                                     if let Some(init_data) = auth_data.get() {
-                                                        respond_world_event(init_data, selected_id.get(), event_id.clone(), "ignore".into(), set_world_events, set_notice);
+                                                        respond_world_event(init_data, selected_id.get(), ignore_event_id.clone(), "ignore".into(), set_world_events, set_notice);
                                                     }
                                                 }>"Игнорировать"</button>
                                             </div>
