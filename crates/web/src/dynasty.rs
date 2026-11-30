@@ -686,7 +686,7 @@ mod campaign_backup_tests {
         assert!(restored.validate().is_ok());
         assert_eq!(restored.manager_name, "Антон");
         assert_eq!(restored.club.name, "ФК Север");
-        assert_eq!(restored.seed, 42);
+        assert_eq!(restored, campaign);
     }
 
     #[test]
