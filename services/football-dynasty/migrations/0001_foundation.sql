@@ -10,7 +10,7 @@ CREATE SCHEMA IF NOT EXISTS fd;
 REVOKE ALL ON SCHEMA fd FROM PUBLIC;
 GRANT USAGE ON SCHEMA fd TO fd_runtime;
 GRANT USAGE ON SCHEMA public TO fd_runtime;
-GRANT fd_runtime TO postgres;
+GRANT fd_runtime TO CURRENT_USER;
 
 CREATE TABLE fd.campaigns (
     id uuid PRIMARY KEY,
@@ -200,4 +200,4 @@ CREATE INDEX fd_journal_lines_account_idx ON fd.journal_lines(campaign_id,accoun
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA fd TO fd_runtime;
 REVOKE UPDATE, DELETE ON fd.journal_entries, fd.journal_lines, fd.chronicle, fd.succession_events FROM fd_runtime;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA fd GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO fd_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE CURRENT_USER IN SCHEMA fd GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO fd_runtime;
