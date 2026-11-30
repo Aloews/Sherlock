@@ -454,7 +454,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                     <span>"СЕРВЕРНАЯ КАРЬЕРА"</span>
                     <h2>"Облачные кампании"</h2>
                 </div>
-                <span class="dynasty-cloud-status">"PostgreSQL"</span>
+                <span class="dynasty-cloud-status">"CLOUD API"</span>
             </div>
             <p class="dynasty-cloud-description">"Сохранение и игровые команды выполняются на сервере. Для доступа откройте режим в Telegram Mini App."</p>
             {move || notice.get().map(|message| view! {
