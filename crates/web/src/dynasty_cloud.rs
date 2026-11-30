@@ -197,10 +197,13 @@ pub fn DynastyCloudPanel() -> impl IntoView {
         if api_base().is_some() {
         if let Some(init_data) = telegram_init_data() {
             set_auth_data.set(Some(init_data.clone()));
+            set_selected_detail.set(None);
+            set_world_events.set(Vec::new());
             let set_campaigns = set_campaigns;
             let set_selected_id = set_selected_id;
             let set_selected_detail = set_selected_detail;
             let set_notice = set_notice;
+            let set_world_events = set_world_events;
             wasm_bindgen_futures::spawn_local(async move {
                 match api_request::<Vec<CampaignSummary>>(
                     &init_data,
@@ -510,6 +513,8 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                     class:active=move || selected_id.get() == selected
                                     on:click=move |_| {
                                         set_selected_id.set(id.clone());
+                                        set_selected_detail.set(None);
+                                        set_world_events.set(Vec::new());
                                         #[cfg(target_arch = "wasm32")]
                                         if let Some(init_data) = auth_data.get() {
                                             let campaign_id = id.clone();
