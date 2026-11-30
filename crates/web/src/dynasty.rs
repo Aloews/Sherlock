@@ -51,14 +51,26 @@ fn delete_campaign() -> Result<(), String> {
     Ok(())
 }
 
+fn persist_then_commit<T>(
+    value: T,
+    persist: impl FnOnce(&T) -> Result<(), String>,
+    commit: impl FnOnce(T),
+) -> Result<(), String> {
+    persist(&value)?;
+    commit(value);
+    Ok(())
+}
+
 fn save_and_set(
     campaign: Campaign,
     set_campaign: WriteSignal<Option<Campaign>>,
     set_notice: WriteSignal<Option<String>>,
 ) -> Result<(), String> {
-    match save_campaign(&campaign) {
+    let result = persist_then_commit(campaign, save_campaign, |saved| {
+        set_campaign.set(Some(saved));
+    });
+    match result {
         Ok(()) => {
-            set_campaign.set(Some(campaign));
             set_notice.set(None);
             Ok(())
         }
@@ -607,5 +619,38 @@ pub fn DynastyApp() -> impl IntoView {
                 <button type="button" on:click=reset_campaign>"Удалить карьеру"</button>
             </div>
         </div>
+    }
+}
+
+
+#[cfg(test)]
+mod persistence_tests {
+    use super::persist_then_commit;
+    use std::cell::Cell;
+
+    #[test]
+    fn failed_persistence_does_not_commit_new_state() {
+        let committed = Cell::new(false);
+        let result = persist_then_commit(
+            42,
+            |_| Err("storage unavailable".to_string()),
+            |_| committed.set(true),
+        );
+
+        assert_eq!(result, Err("storage unavailable".to_string()));
+        assert!(!committed.get());
+    }
+
+    #[test]
+    fn successful_persistence_commits_state_once() {
+        let committed = Cell::new(None);
+        let result = persist_then_commit(
+            42,
+            |_| Ok(()),
+            |value| committed.set(Some(value)),
+        );
+
+        assert_eq!(result, Ok(()));
+        assert_eq!(committed.get(), Some(42));
     }
 }
