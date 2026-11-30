@@ -16,3 +16,16 @@ The separate Rust service in `services/football-dynasty` contains:
 Real-world football catalogue data and the Football Alias game are separate domains. Dynasty data is fictional and isolated in the private `fd` schema.
 
 Read [GDD](GDD.md), [Architecture](ARCHITECTURE.md), [Data Model](DATA_MODEL.md), [Living World](LIVING_WORLD.md), and [Implementation Plan](IMPLEMENTATION_PLAN.md).
+## Current client integration
+
+The Leptos client contains a separate cloud campaign panel. It is included in the frontend build only when `SHERLOCK_DYNASTY_API_URL` is set to the API origin, for example `https://api.example.com` (without a trailing slash). The frontend must be opened as a Telegram Mini App; it sends Telegram's signed `initData` to the backend and never sends a browser-supplied owner ID.
+
+The panel currently supports:
+- listing campaigns for the authenticated Telegram user;
+- creating a campaign with a selectable origin;
+- loading a selected campaign from the API;
+- advancing the game calendar by one day;
+- adding an heir;
+- re-reading the campaign after mutations and on a fresh page load.
+
+The existing club/squad interface still uses local browser storage. The cloud panel does not yet replace those local workflows. Production API routing, `FD_ALLOWED_ORIGIN`, `FD_TELEGRAM_BOT_TOKEN`, a dedicated database and authenticated end-to-end verification are not configured yet. A successful frontend build is not evidence that the panel is connected to a live backend.
