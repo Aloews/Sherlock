@@ -11,7 +11,7 @@ use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt;
 
 use football_dynasty::{
-    auth::{IdentityVerifier, PostgresIdentityVerifier, VerifyError},
+    auth::{IdentityVerifier, TelegramIdentityVerifier, VerifyError},
     http,
     state::AppState,
 };
@@ -73,8 +73,6 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
         .connect(&database_url)
         .await
         .expect("migration pool");
-    sqlx::query("CREATE OR REPLACE FUNCTION public.tg_validate_init_data(p_init_data text) RETURNS bigint LANGUAGE sql SECURITY DEFINER SET search_path=public AS $fn$ SELECT NULL::bigint $fn$")
-        .execute(&migration_pool).await.expect("test Telegram verifier stub");
     sqlx::migrate!("./migrations")
         .run(&migration_pool)
         .await
@@ -87,7 +85,7 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
         .await
         .expect("runtime pool");
 
-    let verifier = PostgresIdentityVerifier::new(pool.clone());
+    let verifier = TelegramIdentityVerifier::new("test-bot-token").expect("test bot token");
     assert!(matches!(
         verifier.verify("").await,
         Err(VerifyError::Invalid)
