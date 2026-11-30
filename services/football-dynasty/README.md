@@ -23,7 +23,7 @@ The browser never supplies a Telegram user ID. The backend reads `FD_TELEGRAM_BO
 
 This service is designed for a dedicated PostgreSQL database. It creates a private `fd` schema and least-privilege `fd_runtime` role. Do not connect it to the older Sherlock Scholes production database, and do not reuse its service-role key, database credentials or bot token.
 
-Before deployment, provide a restricted DB login and implement/configure `public.tg_validate_init_data(text)` securely for the new Telegram app. The schema migration only grants EXECUTE on that function if it exists; it does not manufacture a verifier or a bot secret.
+Telegram identity verification is performed by the Rust API process using `FD_TELEGRAM_BOT_TOKEN` and the Telegram Mini App HMAC-SHA-256 algorithm described above. No `public.tg_validate_init_data(text)` database function is called or required. Apply migrations with the database owner, then use a dedicated non-superuser login for the API and grant it membership in `fd_runtime`; the runtime code switches to that role inside each owner-scoped transaction. Migration `0001_foundation.sql` grants `fd_runtime` to the role that applies the migration, so that role can run the same `SET LOCAL ROLE fd_runtime` boundary in tests and controlled operations.
 
 ## Runtime settings
 
