@@ -555,6 +555,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                         view! { <p class="dynasty-cloud-empty">"Новых или известных событий пока нет."</p> }.into_any()
                     } else {
                         events.into_iter().map(|event| {
+                            #[cfg(target_arch = "wasm32")]
                             let event_id = event.id.clone();
                             #[cfg(target_arch = "wasm32")]
                             let help_event_id = event_id.clone();
@@ -568,7 +569,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                             let location = event.location_key.clone();
                             let state = event.state.clone();
                             view! {
-                                <article class="dynasty-cloud-event">
+                                <article class="dynasty-cloud-event" data-event-id=event.id.clone()>
                                     <div>
                                         <strong>{title}</strong>
                                         <small>{format!("День {day} · {location} · {state}")}</small>
