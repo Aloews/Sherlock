@@ -10,6 +10,7 @@ struct CampaignSummary {
     game_date: String,
 }
 
+#[cfg(target_arch = "wasm32")]
 #[derive(Clone, Debug, Deserialize)]
 struct CampaignCreated {
     id: String,
@@ -121,6 +122,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
         return ().into_view();
     }
 
+    #[cfg(target_arch = "wasm32")]
     let (auth_data, set_auth_data) = signal(None::<String>);
     let (campaigns, set_campaigns) = signal(Vec::<CampaignSummary>::new());
     let (selected_id, set_selected_id) = signal(String::new());
@@ -133,6 +135,9 @@ pub fn DynastyCloudPanel() -> impl IntoView {
     let (origin, set_origin) = signal("football_family".to_string());
     let (heir_name, set_heir_name) = signal("Михаил".to_string());
     let (heir_age, set_heir_age) = signal("18".to_string());
+
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (set_campaigns, set_selected_detail, set_notice);
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -257,32 +262,6 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                 &club_name,
                 &origin,
             );
-        }
-    };
-
-    let select_campaign = move |id: String| {
-        set_selected_id.set(id.clone());
-        #[cfg(target_arch = "wasm32")]
-        if let Some(init_data) = auth_data.get() {
-            let set_selected_detail = set_selected_detail;
-            let set_notice = set_notice;
-            wasm_bindgen_futures::spawn_local(async move {
-                match api_request::<CampaignDetail>(
-                    &init_data,
-                    "GET",
-                    &format!("/api/v1/campaigns/{id}"),
-                    None,
-                    None,
-                )
-                .await
-                {
-                    Ok(detail) => {
-                        set_selected_detail.set(Some(detail));
-                        set_notice.set(None);
-                    }
-                    Err(error) => set_notice.set(Some(error)),
-                }
-            });
         }
     };
 
@@ -462,7 +441,30 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                 <button type="button"
                                     class="dynasty-cloud-campaign"
                                     class:active=move || selected_id.get() == selected
-                                    on:click=move |_| select_campaign(id.clone())>
+                                    on:click=move |_| {
+                                        set_selected_id.set(id.clone());
+                                        #[cfg(target_arch = "wasm32")]
+                                        if let Some(init_data) = auth_data.get() {
+                                            let campaign_id = id.clone();
+                                            let set_selected_detail = set_selected_detail;
+                                            let set_notice = set_notice;
+                                            wasm_bindgen_futures::spawn_local(async move {
+                                                match api_request::<CampaignDetail>(
+                                                    &init_data,
+                                                    "GET",
+                                                    &format!("/api/v1/campaigns/{campaign_id}"),
+                                                    None,
+                                                    None,
+                                                ).await {
+                                                    Ok(detail) => {
+                                                        set_selected_detail.set(Some(detail));
+                                                        set_notice.set(None);
+                                                    }
+                                                    Err(error) => set_notice.set(Some(error)),
+                                                }
+                                            });
+                                        }
+                                    }>
                                     <span><strong>{item.name.clone()}</strong><small>{format!("{} · {}", item.status, item.game_date)}</small></span>
                                     <b>{item.current_year}</b>
                                 </button>
