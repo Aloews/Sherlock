@@ -6,7 +6,7 @@ use std::{error::Error, str::FromStr, sync::Arc};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
-use football_dynasty::{auth::PostgresIdentityVerifier, config::Config, http, state::AppState};
+use football_dynasty::{auth::TelegramIdentityVerifier, config::Config, http, state::AppState};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -33,7 +33,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .connect_with(connect_options)
         .await?;
 
-    let verifier = Arc::new(PostgresIdentityVerifier::new(database.clone()));
+    let verifier = Arc::new(TelegramIdentityVerifier::new(config.telegram_bot_token.clone())?);
     let state = AppState {
         db: database,
         verifier,
