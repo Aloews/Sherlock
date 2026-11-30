@@ -1,4 +1,5 @@
 use leptos::prelude::*;
+use crate::dynasty_cloud::DynastyCloudPanel;
 use sherlock_dynasty_core::{Campaign, Formation, Position, TrainingFocus};
 
 #[cfg(target_arch = "wasm32")]
@@ -208,6 +209,8 @@ pub fn DynastyApp() -> impl IntoView {
                     </div>
                 })}
             </div>
+
+            <DynastyCloudPanel/>
 
             {move || notice.get().map(|message| view! {
                 <div class="dynasty-notice" role="status">
