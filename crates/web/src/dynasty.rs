@@ -667,7 +667,7 @@ pub fn DynastyApp() -> impl IntoView {
                         <button type="button" class="dynasty-secondary" on:click=move |_| set_backup_mode.set(None)>"Отмена"</button>
                     </section>
                 }.into_any(),
-                _ => view! { <></> }.into_any(),
+                _ => ().into_any(),
             }}
         </div>
     }
