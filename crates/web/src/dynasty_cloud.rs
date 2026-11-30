@@ -38,6 +38,69 @@ struct EligibleHeir {
     age: i32,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+struct SeasonFixtureView {
+    id: String,
+    matchday: i16,
+    match_date: String,
+    home_team: String,
+    away_team: String,
+    status: String,
+    home_goals: Option<i16>,
+    away_goals: Option<i16>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct LeagueStandingView {
+    team: String,
+    played: i32,
+    wins: i32,
+    draws: i32,
+    losses: i32,
+    goals_for: i32,
+    goals_against: i32,
+    points: i32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct SeasonView {
+    season_year: i32,
+    fixtures: Vec<SeasonFixtureView>,
+    standings: Vec<LeagueStandingView>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct MatchEventView {
+    minute: i16,
+    event_type: String,
+    team_name: Option<String>,
+    player_name: Option<String>,
+    related_player_name: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct MatchSpatialEventView {
+    minute: i16,
+    event_type: String,
+    from_x: i16,
+    from_y: i16,
+    to_x: i16,
+    to_y: i16,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct PlayerHeatmapView {
+    samples: i32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct FixtureMatchView {
+    fixture: SeasonFixtureView,
+    events: Vec<MatchEventView>,
+    spatial_events: Vec<MatchSpatialEventView>,
+    heatmaps: Vec<PlayerHeatmapView>,
+}
+
 fn api_base() -> Option<&'static str> {
     option_env!("SHERLOCK_DYNASTY_API_URL")
         .map(str::trim)
@@ -203,6 +266,8 @@ fn execute_succession(
     set_selected_detail: WriteSignal<Option<CampaignDetail>>,
     set_world_events: WriteSignal<Vec<WorldEventSummary>>,
     set_eligible_heirs: WriteSignal<Vec<EligibleHeir>>,
+    set_season: WriteSignal<Option<SeasonView>>,
+    set_match_report: WriteSignal<Option<FixtureMatchView>>,
     set_notice: WriteSignal<Option<String>>,
 ) {
     wasm_bindgen_futures::spawn_local(async move {
@@ -254,8 +319,69 @@ fn execute_succession(
                         return;
                     }
                 }
+                refresh_season(
+                    init_data.clone(),
+                    campaign_id.clone(),
+                    set_season,
+                    set_match_report,
+                    set_notice,
+                );
                 set_eligible_heirs.set(Vec::new());
                 set_notice.set(Some("Преемник назначен. Кампания продолжена от имени нового главы династии.".into()));
+            }
+            Err(error) => set_notice.set(Some(error)),
+        }
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn refresh_season(
+    init_data: String,
+    campaign_id: String,
+    set_season: WriteSignal<Option<SeasonView>>,
+    set_match_report: WriteSignal<Option<FixtureMatchView>>,
+    set_notice: WriteSignal<Option<String>>,
+) {
+    wasm_bindgen_futures::spawn_local(async move {
+        match api_request::<SeasonView>(
+            &init_data,
+            "GET",
+            &format!("/api/v1/campaigns/{campaign_id}/season"),
+            None,
+            None,
+        )
+        .await
+        {
+            Ok(season) => {
+                set_season.set(Some(season));
+                set_match_report.set(None);
+            }
+            Err(error) => set_notice.set(Some(error)),
+        }
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn open_match_report(
+    init_data: String,
+    campaign_id: String,
+    fixture_id: String,
+    set_match_report: WriteSignal<Option<FixtureMatchView>>,
+    set_notice: WriteSignal<Option<String>>,
+) {
+    wasm_bindgen_futures::spawn_local(async move {
+        match api_request::<FixtureMatchView>(
+            &init_data,
+            "GET",
+            &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}"),
+            None,
+            None,
+        )
+        .await
+        {
+            Ok(report) => {
+                set_match_report.set(Some(report));
+                set_notice.set(None);
             }
             Err(error) => set_notice.set(Some(error)),
         }
@@ -269,6 +395,8 @@ pub fn DynastyCloudPanel() -> impl IntoView {
     let (campaigns, set_campaigns) = signal(Vec::<CampaignSummary>::new());
     let (world_events, set_world_events) = signal(Vec::<WorldEventSummary>::new());
     let (eligible_heirs, set_eligible_heirs) = signal(Vec::<EligibleHeir>::new());
+    let (season, set_season) = signal(None::<SeasonView>);
+    let (match_report, set_match_report) = signal(None::<FixtureMatchView>);
     let (selected_id, set_selected_id) = signal(String::new());
     let (selected_detail, set_selected_detail) = signal(None::<CampaignDetail>);
     let (notice, set_notice) = signal::<Option<String>>(None);
@@ -281,7 +409,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
     let (heir_age, set_heir_age) = signal("18".to_string());
 
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = (set_campaigns, set_selected_detail, set_notice, set_world_events, set_eligible_heirs);
+    let _ = (set_campaigns, set_selected_detail, set_notice, set_world_events, set_eligible_heirs, set_season, set_match_report);
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -331,6 +459,13 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                             if let Ok(events) = load_world_events(&init_data, &first.id).await {
                                 set_world_events.set(events);
                             }
+                            refresh_season(
+                                init_data.clone(),
+                                first.id.clone(),
+                                set_season,
+                                set_match_report,
+                                set_notice,
+                            );
                         }
                         set_campaigns.set(items);
                         set_notice.set(None);
@@ -370,6 +505,8 @@ pub fn DynastyCloudPanel() -> impl IntoView {
             };
             set_selected_detail.set(None);
             set_world_events.set(Vec::new());
+            set_season.set(None);
+            set_match_report.set(None);
             let set_campaigns = set_campaigns;
             let set_selected_id = set_selected_id;
             let set_selected_detail = set_selected_detail;
@@ -404,6 +541,13 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                             Ok(events) => set_world_events.set(events),
                             Err(error) => set_notice.set(Some(error)),
                         }
+                        refresh_season(
+                            init_data.clone(),
+                            created.id.clone(),
+                            set_season,
+                            set_match_report,
+                            set_notice,
+                        );
                         match api_request::<Vec<CampaignSummary>>(
                             &init_data,
                             "GET",
@@ -482,6 +626,13 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                 Ok(events) => set_world_events.set(events),
                                 Err(error) => set_notice.set(Some(error)),
                             }
+                            refresh_season(
+                                init_data.clone(),
+                                id.clone(),
+                                set_season,
+                                set_match_report,
+                                set_notice,
+                            );
                             set_notice.set(Some("Игровой день сохранён на сервере.".into()));
                         }
                         Err(error) => set_notice.set(Some(error)),
@@ -541,6 +692,13 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                 Ok(events) => set_world_events.set(events),
                                 Err(error) => set_notice.set(Some(error)),
                             }
+                            refresh_season(
+                                init_data.clone(),
+                                id.clone(),
+                                set_season,
+                                set_match_report,
+                                set_notice,
+                            );
                             set_notice.set(Some("Игровое время продвинуто на 31 день.".into()));
                         }
                         Err(error) => set_notice.set(Some(error)),
@@ -718,6 +876,13 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                                     Ok(events) => set_world_events.set(events),
                                                     Err(error) => set_notice.set(Some(error)),
                                                 }
+                                                refresh_season(
+                                                    init_data.clone(),
+                                                    campaign_id.clone(),
+                                                    set_season,
+                                                    set_match_report,
+                                                    set_notice,
+                                                );
                                             });
                                         }
                                     }>
@@ -791,6 +956,118 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                     }
                 }}
             </div>
+            {move || season.get().map(|season_data| view! {
+                <section class="dynasty-cloud-season">
+                    <div class="dynasty-cloud-list-heading">
+                        <strong>{format!("СЕЗОН {}", season_data.season_year)}</strong>
+                        <span>{format!("{} матчей", season_data.fixtures.len())}</span>
+                    </div>
+                    <div class="dynasty-cloud-standings">
+                        <strong>"ТУРНИРНАЯ ТАБЛИЦА"</strong>
+                        {season_data.standings.into_iter().map(|standing| {
+                            let label = format!(
+                                "{} · {} очков · {}-{}-{} · {}:{}",
+                                standing.team,
+                                standing.points,
+                                standing.wins,
+                                standing.draws,
+                                standing.losses,
+                                standing.goals_for,
+                                standing.goals_against
+                            );
+                            let played = standing.played;
+                            view! {
+                                <p class="dynasty-cloud-standing">
+                                    <span>{label}</span>
+                                    <small>{format!("Сыграно: {played}")}</small>
+                                </p>
+                            }
+                        }).collect_view()}
+                    </div>
+                    <div class="dynasty-cloud-fixtures">
+                        <strong>"КАЛЕНДАРЬ МАТЧЕЙ"</strong>
+                        {season_data.fixtures.into_iter().map(|fixture| {
+                            #[cfg(target_arch = "wasm32")]
+                            let fixture_id = fixture.id.clone();
+                            let score = match (fixture.home_goals, fixture.away_goals) {
+                                (Some(home), Some(away)) => format!("{home}:{away}"),
+                                _ => "—".to_string(),
+                            };
+                            let label = format!(
+                                "{} тур · {} · {} {} {} · {}",
+                                fixture.matchday,
+                                fixture.match_date,
+                                fixture.home_team,
+                                score,
+                                fixture.away_team,
+                                fixture.status
+                            );
+                            view! {
+                                <button type="button" class="dynasty-cloud-fixture"
+                                    data-fixture-id=fixture.id.clone()
+                                    on:click=move |_| {
+                                        #[cfg(target_arch = "wasm32")]
+                                        if let Some(init_data) = auth_data.get() {
+                                            open_match_report(
+                                                init_data,
+                                                selected_id.get(),
+                                                fixture_id.clone(),
+                                                set_match_report,
+                                                set_notice,
+                                            );
+                                        }
+                                    }>
+                                    {label}
+                                </button>
+                            }
+                        }).collect_view()}
+                    </div>
+                </section>
+            })}
+            {move || match_report.get().map(|report| view! {
+                <section class="dynasty-cloud-match-report">
+                    <div class="dynasty-cloud-list-heading">
+                        <strong>{format!(
+                            "{} {}:{} {}",
+                            report.fixture.home_team,
+                            report.fixture.home_goals.unwrap_or(0),
+                            report.fixture.away_goals.unwrap_or(0),
+                            report.fixture.away_team
+                        )}</strong>
+                        <span>{format!("Статус: {}", report.fixture.status)}</span>
+                    </div>
+                    <div class="dynasty-cloud-match-events">
+                        <strong>"ХРОНОЛОГИЯ МАТЧА"</strong>
+                        {report.events.into_iter().map(|event| {
+                            let team = event.team_name.unwrap_or_default();
+                            let player = event.player_name.unwrap_or_default();
+                            let related = event.related_player_name.unwrap_or_default();
+                            let label = format!("{}′ · {} · {} · {} {}", event.minute, event.event_type, team, player, related);
+                            view! { <p>{label}</p> }
+                        }).collect_view()}
+                    </div>
+                    <div class="dynasty-cloud-spatial">
+                        <strong>{format!("ПРОСТРАНСТВЕННЫЕ ЭПИЗОДЫ · {}", report.spatial_events.len())}</strong>
+                        {report.spatial_events.into_iter().take(8).map(|event| {
+                            let label = format!(
+                                "{}′ · {} · ({},{}) → ({},{})",
+                                event.minute,
+                                event.event_type,
+                                event.from_x,
+                                event.from_y,
+                                event.to_x,
+                                event.to_y
+                            );
+                            view! { <p>{label}</p> }
+                        }).collect_view()}
+                        <small>{format!(
+                            "Тепловые карты игроков: {} · точек наблюдения: {}",
+                            report.heatmaps.len(),
+                            report.heatmaps.iter().map(|heatmap| heatmap.samples).sum::<i32>()
+                        )}</small>
+                    </div>
+                </section>
+            })}
             {move || selected_detail.get().map(|detail| view! {
                 <div class="dynasty-cloud-selected">
                     <div><span>"АКТИВНАЯ КАМПАНИЯ"</span><strong>{detail.campaign.name.clone()}</strong></div>
@@ -833,6 +1110,8 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                                                 set_selected_detail,
                                                                 set_world_events,
                                                                 set_eligible_heirs,
+                                                                set_season,
+                                                                set_match_report,
                                                                 set_notice,
                                                             );
                                                         }
