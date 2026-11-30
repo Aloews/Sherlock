@@ -757,6 +757,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                         view! { <p class="dynasty-cloud-empty">"Нет доступных совершеннолетних наследников."</p> }.into_any()
                                     } else {
                                         heirs.into_iter().map(|heir| {
+                                            #[cfg(target_arch = "wasm32")]
                                             let heir_id = heir.id.clone();
                                             let heir_label = format!("{} · {} лет", heir.full_name, heir.age);
                                             view! {
