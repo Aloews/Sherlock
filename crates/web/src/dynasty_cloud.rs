@@ -1,0 +1,492 @@
+use leptos::prelude::*;
+use serde::Deserialize;
+
+#[derive(Clone, Debug, Deserialize)]
+struct CampaignSummary {
+    id: String,
+    name: String,
+    status: String,
+    current_year: i32,
+    game_date: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct CampaignCreated {
+    id: String,
+    name: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct CampaignDetail {
+    campaign: CampaignSummary,
+}
+
+fn api_base() -> Option<&'static str> {
+    option_env!("SHERLOCK_DYNASTY_API_URL")
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| value.trim_end_matches('/'))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn telegram_init_data() -> Option<String> {
+    use wasm_bindgen::JsValue;
+    use js_sys::Reflect;
+
+    let window = web_sys::window()?;
+    let telegram = Reflect::get(window.as_ref(), &JsValue::from_str("Telegram")).ok()?;
+    let web_app = Reflect::get(&telegram, &JsValue::from_str("WebApp")).ok()?;
+    Reflect::get(&web_app, &JsValue::from_str("initData"))
+        .ok()?
+        .as_string()
+        .filter(|value| !value.trim().is_empty())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn js_error(value: wasm_bindgen::JsValue) -> String {
+    value
+        .as_string()
+        .unwrap_or_else(|| "Ошибка сетевого запроса".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn api_request<T: serde::de::DeserializeOwned>(
+    init_data: &str,
+    method: &str,
+    path: &str,
+    body: Option<String>,
+    idempotency_key: Option<String>,
+) -> Result<T, String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, Response};
+
+    let base = api_base().ok_or_else(|| "API URL не настроен".to_string())?;
+    let url = format!("{base}{path}");
+    let options = RequestInit::new();
+    options.set_method(method);
+    if let Some(body) = body {
+        options.set_body(&JsValue::from_str(&body));
+    }
+
+    let request = Request::new_with_str_and_init(&url, &options).map_err(js_error)?;
+    request
+        .headers()
+        .set("x-tg-init-data", init_data)
+        .map_err(js_error)?;
+    if idempotency_key.is_some() {
+        request
+            .headers()
+            .set("content-type", "application/json")
+            .map_err(js_error)?;
+    }
+    if let Some(key) = idempotency_key {
+        request
+            .headers()
+            .set("idempotency-key", &key)
+            .map_err(js_error)?;
+    }
+
+    let window = web_sys::window().ok_or_else(|| "Окно браузера недоступно".to_string())?;
+    let response_value = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(js_error)?;
+    let response: Response = response_value.dyn_into().map_err(js_error)?;
+    let response_text = JsFuture::from(response.text().map_err(js_error)?)
+        .await
+        .map_err(js_error)?
+        .as_string()
+        .unwrap_or_default();
+
+    if !response.ok() {
+        return Err(format!("API HTTP {}: {}", response.status(), response_text));
+    }
+
+    serde_json::from_str(&response_text)
+        .map_err(|_| "Сервер вернул некорректный ответ".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn idempotency_key(prefix: &str) -> String {
+    format!(
+        "fd-{prefix}-{}-{}",
+        js_sys::Date::now() as u64,
+        (js_sys::Math::random() * 1_000_000_000.0) as u64
+    )
+}
+
+#[component]
+pub fn DynastyCloudPanel() -> impl IntoView {
+    if api_base().is_none() {
+        return ().into_view();
+    }
+
+    let (auth_data, set_auth_data) = signal(None::<String>);
+    let (campaigns, set_campaigns) = signal(Vec::<CampaignSummary>::new());
+    let (selected_id, set_selected_id) = signal(String::new());
+    let (selected_detail, set_selected_detail) = signal(None::<CampaignDetail>);
+    let (notice, set_notice) = signal::<Option<String>>(None);
+    let (campaign_name, set_campaign_name) = signal("Новая династия".to_string());
+    let (founder_name, set_founder_name) = signal("Александр".to_string());
+    let (dynasty_name, set_dynasty_name) = signal("Дом Северных".to_string());
+    let (club_name, set_club_name) = signal("ФК Север".to_string());
+    let (origin, set_origin) = signal("football_family".to_string());
+    let (heir_name, set_heir_name) = signal("Михаил".to_string());
+    let (heir_age, set_heir_age) = signal("18".to_string());
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Some(init_data) = telegram_init_data() {
+            set_auth_data.set(Some(init_data.clone()));
+            let set_campaigns = set_campaigns;
+            let set_selected_id = set_selected_id;
+            let set_selected_detail = set_selected_detail;
+            let set_notice = set_notice;
+            wasm_bindgen_futures::spawn_local(async move {
+                match api_request::<Vec<CampaignSummary>>(
+                    &init_data,
+                    "GET",
+                    "/api/v1/campaigns",
+                    None,
+                    None,
+                )
+                .await
+                {
+                    Ok(items) => {
+                        if let Some(first) = items.first() {
+                            set_selected_id.set(first.id.clone());
+                            if let Ok(detail) = api_request::<CampaignDetail>(
+                                &init_data,
+                                "GET",
+                                &format!("/api/v1/campaigns/{}", first.id),
+                                None,
+                                None,
+                            )
+                            .await
+                            {
+                                set_selected_detail.set(Some(detail));
+                            }
+                        }
+                        set_campaigns.set(items);
+                        set_notice.set(None);
+                    }
+                    Err(error) => set_notice.set(Some(error)),
+                }
+            });
+        } else {
+            set_notice.set(Some(
+                "Откройте карьеру через Telegram Mini App для синхронизации кампаний.".into(),
+            ));
+        }
+    }
+
+    let create_campaign = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let Some(init_data) = auth_data.get() else {
+                set_notice.set(Some("Telegram авторизация недоступна.".into()));
+                return;
+            };
+            let payload = serde_json::json!({
+                "name": campaign_name.get(),
+                "mode": "sandbox",
+                "origin": origin.get(),
+                "founder_name": founder_name.get(),
+                "dynasty_name": dynasty_name.get(),
+                "club_name": club_name.get()
+            });
+            let body = match serde_json::to_string(&payload) {
+                Ok(value) => value,
+                Err(_) => {
+                    set_notice.set(Some("Не удалось подготовить новую кампанию.".into()));
+                    return;
+                }
+            };
+            let set_campaigns = set_campaigns;
+            let set_selected_id = set_selected_id;
+            let set_selected_detail = set_selected_detail;
+            let set_notice = set_notice;
+            wasm_bindgen_futures::spawn_local(async move {
+                match api_request::<CampaignCreated>(
+                    &init_data,
+                    "POST",
+                    "/api/v1/campaigns",
+                    Some(body),
+                    Some(idempotency_key("create")),
+                )
+                .await
+                {
+                    Ok(created) => {
+                        set_selected_id.set(created.id.clone());
+                        set_notice.set(Some(format!("Кампания «{}» создана на сервере.", created.name)));
+                        match api_request::<CampaignDetail>(
+                            &init_data,
+                            "GET",
+                            &format!("/api/v1/campaigns/{}", created.id),
+                            None,
+                            None,
+                        )
+                        .await
+                        {
+                            Ok(detail) => set_selected_detail.set(Some(detail)),
+                            Err(error) => set_notice.set(Some(error)),
+                        }
+                        match api_request::<Vec<CampaignSummary>>(
+                            &init_data,
+                            "GET",
+                            "/api/v1/campaigns",
+                            None,
+                            None,
+                        )
+                        .await
+                        {
+                            Ok(items) => set_campaigns.set(items),
+                            Err(error) => set_notice.set(Some(error)),
+                        }
+                    }
+                    Err(error) => set_notice.set(Some(error)),
+                }
+            });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (
+                &campaign_name,
+                &founder_name,
+                &dynasty_name,
+                &club_name,
+                &origin,
+            );
+        }
+    };
+
+    let select_campaign = move |id: String| {
+        set_selected_id.set(id.clone());
+        #[cfg(target_arch = "wasm32")]
+        if let Some(init_data) = auth_data.get() {
+            let set_selected_detail = set_selected_detail;
+            let set_notice = set_notice;
+            wasm_bindgen_futures::spawn_local(async move {
+                match api_request::<CampaignDetail>(
+                    &init_data,
+                    "GET",
+                    &format!("/api/v1/campaigns/{id}"),
+                    None,
+                    None,
+                )
+                .await
+                {
+                    Ok(detail) => {
+                        set_selected_detail.set(Some(detail));
+                        set_notice.set(None);
+                    }
+                    Err(error) => set_notice.set(Some(error)),
+                }
+            });
+        }
+    };
+
+    let advance_day = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let Some(init_data) = auth_data.get() else {
+                set_notice.set(Some("Telegram авторизация недоступна.".into()));
+                return;
+            };
+            let id = selected_id.get();
+            if id.is_empty() {
+                set_notice.set(Some("Сначала выберите серверную кампанию.".into()));
+                return;
+            }
+            let set_selected_detail = set_selected_detail;
+            let set_notice = set_notice;
+            wasm_bindgen_futures::spawn_local(async move {
+                let body = r#"{"days":1}"#.to_string();
+                match api_request::<serde_json::Value>(
+                    &init_data,
+                    "POST",
+                    &format!("/api/v1/campaigns/{id}/time/advance"),
+                    Some(body),
+                    Some(idempotency_key("day")),
+                )
+                .await
+                {
+                    Ok(_) => match api_request::<CampaignDetail>(
+                        &init_data,
+                        "GET",
+                        &format!("/api/v1/campaigns/{id}"),
+                        None,
+                        None,
+                    )
+                    .await
+                    {
+                        Ok(detail) => {
+                            set_selected_detail.set(Some(detail));
+                            set_notice.set(Some("Игровой день сохранён на сервере.".into()));
+                        }
+                        Err(error) => set_notice.set(Some(error)),
+                    },
+                    Err(error) => set_notice.set(Some(error)),
+                }
+            });
+        }
+    };
+
+    let add_heir = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let Some(init_data) = auth_data.get() else {
+                set_notice.set(Some("Telegram авторизация недоступна.".into()));
+                return;
+            };
+            let id = selected_id.get();
+            if id.is_empty() {
+                set_notice.set(Some("Сначала выберите серверную кампанию.".into()));
+                return;
+            }
+            let age = match heir_age.get().parse::<i32>() {
+                Ok(value) => value,
+                Err(_) => {
+                    set_notice.set(Some("Возраст наследника должен быть числом.".into()));
+                    return;
+                }
+            };
+            let payload = serde_json::json!({
+                "name": heir_name.get(),
+                "age": age
+            });
+            let body = match serde_json::to_string(&payload) {
+                Ok(value) => value,
+                Err(_) => {
+                    set_notice.set(Some("Не удалось подготовить наследника.".into()));
+                    return;
+                }
+            };
+            let set_selected_detail = set_selected_detail;
+            let set_notice = set_notice;
+            wasm_bindgen_futures::spawn_local(async move {
+                match api_request::<serde_json::Value>(
+                    &init_data,
+                    "POST",
+                    &format!("/api/v1/campaigns/{id}/heirs"),
+                    Some(body),
+                    Some(idempotency_key("heir")),
+                )
+                .await
+                {
+                    Ok(_) => match api_request::<CampaignDetail>(
+                        &init_data,
+                        "GET",
+                        &format!("/api/v1/campaigns/{id}"),
+                        None,
+                        None,
+                    )
+                    .await
+                    {
+                        Ok(detail) => {
+                            set_selected_detail.set(Some(detail));
+                            set_notice.set(Some("Наследник сохранён на сервере.".into()));
+                        }
+                        Err(error) => set_notice.set(Some(error)),
+                    },
+                    Err(error) => set_notice.set(Some(error)),
+                }
+            });
+        }
+    };
+
+    view! {
+        <section class="dynasty-cloud-panel">
+            <div class="dynasty-cloud-heading">
+                <div>
+                    <span>"СЕРВЕРНАЯ КАРЬЕРА"</span>
+                    <h2>"Облачные кампании"</h2>
+                </div>
+                <span class="dynasty-cloud-status">"PostgreSQL"</span>
+            </div>
+            <p class="dynasty-cloud-description">"Сохранение и игровые команды выполняются на сервере. Для доступа откройте режим в Telegram Mini App."</p>
+            {move || notice.get().map(|message| view! {
+                <div class="dynasty-cloud-notice" role="status">{message}</div>
+            })}
+            <div class="dynasty-cloud-form">
+                <label class="dynasty-field">
+                    <span>"НАЗВАНИЕ КАМПАНИИ"</span>
+                    <input type="text" maxlength="64" prop:value=move || campaign_name.get()
+                        on:input=move |event| set_campaign_name.set(event_target_value(&event))/>
+                </label>
+                <label class="dynasty-field">
+                    <span>"ОСНОВАТЕЛЬ"</span>
+                    <input type="text" maxlength="80" prop:value=move || founder_name.get()
+                        on:input=move |event| set_founder_name.set(event_target_value(&event))/>
+                </label>
+                <label class="dynasty-field">
+                    <span>"ФАМИЛИЯ ДИНАСТИИ"</span>
+                    <input type="text" maxlength="64" prop:value=move || dynasty_name.get()
+                        on:input=move |event| set_dynasty_name.set(event_target_value(&event))/>
+                </label>
+                <label class="dynasty-field">
+                    <span>"КЛУБ"</span>
+                    <input type="text" maxlength="64" prop:value=move || club_name.get()
+                        on:input=move |event| set_club_name.set(event_target_value(&event))/>
+                </label>
+                <label class="dynasty-field">
+                    <span>"ПРОИСХОЖДЕНИЕ"</span>
+                    <select prop:value=move || origin.get()
+                        on:change=move |event| set_origin.set(event_target_value(&event))>
+                        <option value="football_family">"Футбольная семья"</option>
+                        <option value="entrepreneur">"Предприниматель"</option>
+                        <option value="former_player">"Бывший игрок"</option>
+                        <option value="agent">"Футбольный агент"</option>
+                        <option value="executive">"Спортивный руководитель"</option>
+                        <option value="newcomer">"Новичок в футболе"</option>
+                    </select>
+                </label>
+                <button type="button" class="dynasty-primary" on:click=create_campaign>
+                    "Создать облачную кампанию" <span>"→"</span>
+                </button>
+            </div>
+            <div class="dynasty-cloud-list">
+                <div class="dynasty-cloud-list-heading">
+                    <strong>"СОХРАНЁННЫЕ КАМПАНИИ"</strong>
+                    <span>{move || campaigns.get().len()}</span>
+                </div>
+                {move || {
+                    let items = campaigns.get();
+                    if items.is_empty() {
+                        view! { <p class="dynasty-cloud-empty">"На сервере пока нет кампаний."</p> }.into_any()
+                    } else {
+                        items.into_iter().map(|item| {
+                            let id = item.id.clone();
+                            let selected = item.id.clone();
+                            view! {
+                                <button type="button"
+                                    class="dynasty-cloud-campaign"
+                                    class:active=move || selected_id.get() == selected
+                                    on:click=move |_| select_campaign(id.clone())>
+                                    <span><strong>{item.name.clone()}</strong><small>{format!("{} · {}", item.status, item.game_date)}</small></span>
+                                    <b>{item.current_year}</b>
+                                </button>
+                            }
+                        }).collect_view().into_any()
+                    }
+                }}
+            </div>
+            {move || selected_detail.get().map(|detail| view! {
+                <div class="dynasty-cloud-selected">
+                    <div><span>"АКТИВНАЯ КАМПАНИЯ"</span><strong>{detail.campaign.name.clone()}</strong></div>
+                    <p>{format!("{} · сезон {} · {}", detail.campaign.status, detail.campaign.current_year, detail.campaign.game_date)}</p>
+                    <div class="dynasty-cloud-actions">
+                        <button type="button" on:click=advance_day>"Продвинуть игровой день"</button>
+                        <label class="dynasty-cloud-heir">
+                            <input type="text" maxlength="80" prop:value=move || heir_name.get()
+                                on:input=move |event| set_heir_name.set(event_target_value(&event))/>
+                            <input type="number" min="0" max="120" prop:value=move || heir_age.get()
+                                on:input=move |event| set_heir_age.set(event_target_value(&event))/>
+                            <button type="button" on:click=add_heir>"Добавить наследника"</button>
+                        </label>
+                    </div>
+                </div>
+            })}
+        </section>
+    }
+}
