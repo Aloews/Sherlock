@@ -118,10 +118,6 @@ fn idempotency_key(prefix: &str) -> String {
 
 #[component]
 pub fn DynastyCloudPanel() -> impl IntoView {
-    if api_base().is_none() {
-        return ().into_view();
-    }
-
     #[cfg(target_arch = "wasm32")]
     let (auth_data, set_auth_data) = signal(None::<String>);
     let (campaigns, set_campaigns) = signal(Vec::<CampaignSummary>::new());
@@ -141,6 +137,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
 
     #[cfg(target_arch = "wasm32")]
     {
+        if api_base().is_some() {
         if let Some(init_data) = telegram_init_data() {
             set_auth_data.set(Some(init_data.clone()));
             let set_campaigns = set_campaigns;
@@ -182,6 +179,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
             set_notice.set(Some(
                 "Откройте карьеру через Telegram Mini App для синхронизации кампаний.".into(),
             ));
+        }
         }
     }
 
@@ -375,6 +373,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
     };
 
     view! {
+        <Show when=move || api_base().is_some()>
         <section class="dynasty-cloud-panel">
             <div class="dynasty-cloud-heading">
                 <div>
@@ -490,5 +489,6 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                 </div>
             })}
         </section>
+        </Show>
     }
 }
