@@ -5,7 +5,6 @@ on:
     paths:
       - "services/football-dynasty/**"
       - "docs/football-dynasty/**"
-      - "docs/MAP.md"
       - ".github/workflows/football-dynasty-ci.yml"
   push:
     branches: [main]
@@ -52,9 +51,9 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-       - name: Check root workspace formatting
+      - name: Check root workspace formatting
         run: cargo fmt --manifest-path ../../Cargo.toml --all -- --check
-     - name: Check formatting
+      - name: Check service formatting
         run: cargo fmt --all -- --check
       - name: Run Clippy
         run: cargo clippy --all-targets -- -D warnings
