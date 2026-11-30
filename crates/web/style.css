@@ -998,3 +998,54 @@ h1, h2, p { margin-top: 0; }
     .dynasty-cloud-heir { width: 100%; }
     .dynasty-cloud-heir input { flex: 1 1 100px; }
 }
+
+
+.dynasty-cloud-events {
+    display: grid;
+    gap: 10px;
+    padding-top: 15px;
+    border-top: 1px solid rgba(112, 154, 174, 0.18);
+}
+.dynasty-cloud-event {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid rgba(112, 154, 174, 0.18);
+    border-radius: 11px;
+    background: rgba(255, 255, 255, 0.025);
+}
+.dynasty-cloud-event > div:first-child {
+    display: grid;
+    gap: 5px;
+}
+.dynasty-cloud-event strong {
+    color: #eaf1f4;
+    font-size: 12px;
+    text-transform: capitalize;
+}
+.dynasty-cloud-event small {
+    color: #91a8b5;
+    font-size: 10px;
+}
+.dynasty-cloud-event-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+}
+.dynasty-cloud-event-actions button {
+    padding: 7px 9px;
+    border: 1px solid rgba(112, 154, 174, 0.24);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.045);
+    color: #dce8ed;
+    font: inherit;
+    font-size: 10px;
+    cursor: pointer;
+}
+@media (max-width: 680px) {
+    .dynasty-cloud-event { align-items: flex-start; flex-direction: column; }
+    .dynasty-cloud-event-actions { justify-content: flex-start; }
+}
