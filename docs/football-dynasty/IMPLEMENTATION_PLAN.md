@@ -19,8 +19,9 @@
 - A separate server-backed campaign panel is now implemented and is compiled into the client only when `SHERLOCK_DYNASTY_API_URL` is set.
 - The panel reads Telegram Mini App `initData`, sends it in `x-tg-init-data`, lists and creates server campaigns, loads a selected campaign, advances one game day and adds an heir with idempotency keys.
 - It lists persisted world incidents and supports the server-defined help/report/ignore responses for the initial club-theft incident.
+- It advances time by one day or a bounded 31-day step, previews eligible adult heirs when succession is pending, and submits the selected heir to the succession API.
 - After mutations it reloads campaign/event state from the API; page reload lists campaigns again from the server instead of trusting browser localStorage.
-- The existing local club/squad interface remains local-only. The cloud panel does not yet expose the full season, match-report and succession workflows.
+- The existing local club/squad interface remains local-only. The cloud panel does not yet expose season tables or match reports.
 - No production API URL is configured and no authenticated browser/Telegram request has been verified. Do not describe the deployed game as cloud-connected yet.
 
 ## Not yet production-ready
@@ -28,7 +29,7 @@
 - A dedicated database and restricted runtime database credentials.
 - `FD_TELEGRAM_BOT_TOKEN` configured as a backend-only secret.
 - API hosting, frontend API routing, exact production CORS origin and authenticated browser/Telegram smoke tests.
-- Finish cloud client integration for season/match report and succession; then verify create/list/read, time advance, heir persistence, event responses and delayed reactions through a real authenticated browser/Telegram session and page reload.
+- Finish cloud client integration for season tables and match reports; then verify create/list/read, time advance, heir persistence, event responses, delayed reactions and succession through a real authenticated browser/Telegram session and page reload.
 - Backup/restore, production telemetry and recovery checks.
 - Full game-design target: multiple countries/competitions, deeper contracts/transfers, extended family legal system, politics, multi-club holdings and long-running autonomous NPC simulation.
 
@@ -40,6 +41,6 @@
 4. Configure the Rust Telegram HMAC verifier with a backend-only `FD_TELEGRAM_BOT_TOKEN` secret and restricted runtime role.
 5. Deploy the API separately from the static frontend; verify health/readiness and exact CORS.
 6. Configure `SHERLOCK_DYNASTY_API_URL` in the frontend build and verify the cloud panel against the deployed API, including event response and delayed reaction after time advances; do not claim the existing club/squad UI is server-backed.
-7. Confirm authenticated create/save/reload, idempotent commands, calendar, event choices, season/match report, ledger balance, event causality and succession before calling the mode production-ready.
+7. Confirm authenticated create/save/reload, idempotent commands, calendar, event choices, ledger balance, event causality and succession; then verify season/match reports before calling the mode production-ready.
 
 A successful code build or disposable PostgreSQL test does not prove the public production game is deployed.
