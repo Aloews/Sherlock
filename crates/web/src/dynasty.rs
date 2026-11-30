@@ -37,6 +37,20 @@ fn save_campaign(_campaign: &Campaign) -> Result<(), String> {
     Ok(())
 }
 
+fn serialize_campaign_backup(campaign: &Campaign) -> Result<String, String> {
+    serde_json::to_string_pretty(campaign)
+        .map_err(|_| "Не удалось подготовить резервную копию".to_string())
+}
+
+fn parse_campaign_backup(raw: &str) -> Result<Campaign, String> {
+    let restored = serde_json::from_str::<Campaign>(raw)
+        .map_err(|_| "Резервная копия содержит некорректный JSON".to_string())?;
+    restored
+        .validate()
+        .map_err(|_| "Резервная копия не прошла проверку целостности".to_string())?;
+    Ok(restored)
+}
+
 fn save_and_set(
     campaign: Campaign,
     set_campaign: WriteSignal<Option<Campaign>>,
@@ -99,6 +113,8 @@ pub fn DynastyApp() -> impl IntoView {
     let (focus, set_focus) = signal("balanced".to_string());
     let (notice, set_notice) = signal::<Option<String>>(None);
     let (tab, set_tab) = signal("club".to_string());
+    let (backup_mode, set_backup_mode) = signal(None::<&'static str>);
+    let (backup_text, set_backup_text) = signal(String::new());
 
     let create_campaign =
         move |_| match Campaign::new(&manager_name.get(), &club_name.get(), random_seed()) {
@@ -170,6 +186,39 @@ pub fn DynastyApp() -> impl IntoView {
         set_campaign.set(None);
         set_notice.set(Some("Локальное сохранение удалено.".into()));
     };
+
+    let open_backup_export = move |_| {
+        if let Some(active) = campaign.get() {
+            match serialize_campaign_backup(&active) {
+                Ok(json) => {
+                    set_backup_text.set(json);
+                    set_backup_mode.set(Some("export"));
+                    set_notice.set(None);
+                }
+                Err(error) => set_notice.set(Some(error)),
+            }
+        }
+    };
+
+    let open_backup_import = move |_| {
+        set_backup_text.set(String::new());
+        set_backup_mode.set(Some("import"));
+        set_notice.set(None);
+    };
+
+    let restore_backup = move |_| {
+        match parse_campaign_backup(&backup_text.get()) {
+            Ok(restored) => {
+                if save_and_set(restored, set_campaign, set_notice).is_ok() {
+                    set_backup_mode.set(None);
+                    set_backup_text.set(String::new());
+                    set_notice.set(Some("Карьера восстановлена из резервной копии.".into()));
+                }
+            }
+            Err(error) => set_notice.set(Some(error)),
+        }
+    };
+
 
     view! {
         <div class="dynasty-shell">
@@ -596,6 +645,61 @@ pub fn DynastyApp() -> impl IntoView {
                 <span>"Сохранение автоматически обновляется в этом браузере."</span>
                 <button type="button" on:click=reset_campaign>"Удалить карьеру"</button>
             </div>
+            <div class="dynasty-backup-actions">
+                <button type="button" class="dynasty-secondary" on:click=open_backup_export>"Экспорт резервной копии"</button>
+                <button type="button" class="dynasty-secondary" on:click=open_backup_import>"Восстановить из JSON"</button>
+            </div>
+            {move || match backup_mode.get() {
+                Some("export") => view! {
+                    <section class="dynasty-panel dynasty-backup-panel">
+                        <div class="dynasty-section-heading"><div><span>"РЕЗЕРВНАЯ КОПИЯ"</span><h2>"Экспорт карьеры"</h2></div></div>
+                        <p class="dynasty-backup-help">"Скопируйте JSON в файл. Для восстановления вставьте его в поле импорта на этом или другом устройстве."</p>
+                        <textarea class="dynasty-backup-textarea" rows="12" prop:readonly=true prop:value=move || backup_text.get()></textarea>
+                        <button type="button" class="dynasty-secondary" on:click=move |_| set_backup_mode.set(None)>"Закрыть"</button>
+                    </section>
+                }.into_any(),
+                Some("import") => view! {
+                    <section class="dynasty-panel dynasty-backup-panel">
+                        <div class="dynasty-section-heading"><div><span>"ВОССТАНОВЛЕНИЕ"</span><h2>"Импорт карьеры"</h2></div></div>
+                        <p class="dynasty-backup-help">"Вставьте ранее экспортированный JSON. Сохранение будет проверено до замены текущей карьеры."</p>
+                        <textarea class="dynasty-backup-textarea" rows="12" prop:value=move || backup_text.get() on:input=move |event| set_backup_text.set(event_target_value(&event))></textarea>
+                        <button type="button" class="dynasty-primary" on:click=restore_backup>"Проверить и восстановить" <span>"→"</span></button>
+                        <button type="button" class="dynasty-secondary" on:click=move |_| set_backup_mode.set(None)>"Отмена"</button>
+                    </section>
+                }.into_any(),
+                _ => view! { <></> }.into_any(),
+            }}
         </div>
+    }
+}
+
+
+#[cfg(test)]
+mod campaign_backup_tests {
+    use super::{parse_campaign_backup, serialize_campaign_backup};
+    use sherlock_dynasty_core::Campaign;
+
+    #[test]
+    fn exported_campaign_can_be_restored_after_validation() {
+        let campaign = Campaign::new("Антон", "ФК Север", 42).unwrap();
+        let json = serialize_campaign_backup(&campaign).unwrap();
+        let restored = parse_campaign_backup(&json).unwrap();
+        assert!(restored.validate().is_ok());
+        assert_eq!(restored.manager_name, "Антон");
+        assert_eq!(restored.club.name, "ФК Север");
+        assert_eq!(restored.seed, 42);
+    }
+
+    #[test]
+    fn invalid_json_is_rejected_without_campaign_mutation() {
+        assert!(parse_campaign_backup("{not-json}").is_err());
+    }
+
+    #[test]
+    fn structurally_invalid_campaign_backup_is_rejected() {
+        let mut campaign = Campaign::new("Антон", "ФК Север", 42).unwrap();
+        campaign.club.starting_xi.pop();
+        let json = serialize_campaign_backup(&campaign).unwrap();
+        assert!(parse_campaign_backup(&json).is_err());
     }
 }
