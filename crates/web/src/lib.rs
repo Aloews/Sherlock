@@ -5,6 +5,7 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use sherlock_game_core::{Game, GamePhase, GameSettings, bundled_cards};
 mod dynasty;
+mod dynasty_cloud;
 use dynasty::DynastyApp;
 
 #[cfg(target_arch = "wasm32")]
