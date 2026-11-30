@@ -268,10 +268,13 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                     return;
                 }
             };
+            set_selected_detail.set(None);
+            set_world_events.set(Vec::new());
             let set_campaigns = set_campaigns;
             let set_selected_id = set_selected_id;
             let set_selected_detail = set_selected_detail;
             let set_notice = set_notice;
+            let set_world_events = set_world_events;
             wasm_bindgen_futures::spawn_local(async move {
                 match api_request::<CampaignCreated>(
                     &init_data,
