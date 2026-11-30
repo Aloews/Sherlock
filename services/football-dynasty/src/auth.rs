@@ -159,6 +159,7 @@ pub async fn authenticate(
 #[cfg(test)]
 mod tests {
     use super::{HmacSha256, TelegramIdentityVerifier, VerifyError, verify_telegram_init_data};
+    use hmac::Mac;
     use std::collections::BTreeMap;
     use url::form_urlencoded;
 
