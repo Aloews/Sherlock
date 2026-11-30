@@ -5,19 +5,19 @@ Standalone Rust/Axum backend for the Football Dynasty mode in the new Sherlock r
 ## Local development
 
 1. Start disposable PostgreSQL 17 with `docker compose up -d postgres`.
-2. Set `DATABASE_URL=postgres://postgres:postgres@localhost:54329/football_dynasty`.
-3. Run `cargo test --all-targets` from this directory. The integration test creates its own test-only Telegram verifier stub and applies the bundled SQLx migrations.
-4. Run the API with the environment settings below and a separately provisioned secure Telegram identity-verification function.
+2. Set `DATABASE_URL=postgres://postgres:postgres@localhost:54329/football_dynasty` and `FD_TELEGRAM_BOT_TOKEN` to a test bot token.
+3. Run `cargo test --all-targets` from this directory. The integration test injects a fixed identity verifier; unit tests exercise the production Telegram HMAC verifier.
+4. Run the API with the environment settings below.
 
 Never point local testing at a production database.
 
 ## Security boundary
 
 Requests to campaign routes require:
-- `x-tg-init-data`: Telegram Mini App initData, verified server-side through `public.tg_validate_init_data(text)`.
+- `x-tg-init-data`: Telegram Mini App initData, verified server-side with Telegram's HMAC-SHA-256 algorithm.
 - `Idempotency-Key`: a unique 8–128 character key for every mutation.
 
-The browser never supplies a Telegram user ID. The verifier must use a bot token stored only in the new backend's secret store. The integration test installs a deliberately rejecting stub; it is test-only and must not be deployed.
+The browser never supplies a Telegram user ID. The backend reads `FD_TELEGRAM_BOT_TOKEN` from its secret environment, verifies the signed data, rejects duplicate fields, and enforces a 24-hour auth-date window with a 30-second future-clock tolerance. The token is never stored in PostgreSQL or sent to the browser. The verifier has independent tests for valid signatures, tampering, wrong tokens, expired/future timestamps, duplicate fields and malformed payloads.
 
 ## Database isolation
 
@@ -33,6 +33,7 @@ Before deployment, provide a restricted DB login and implement/configure `public
 - `POSTGRES_URL_NON_POOLING`: accepted direct/local fallback.
 - `FD_MIGRATION_DATABASE_URL`: privileged migration URL, required only when `FD_RUN_MIGRATIONS=true`.
 - `FD_ALLOWED_ORIGIN`: exact frontend origin allowed by CORS.
+- `FD_TELEGRAM_BOT_TOKEN`: Telegram bot token, server-side secret only; required.
 - `FD_MAX_CONNECTIONS`: bounded SQLx pool size.
 - `FD_RUN_MIGRATIONS`: defaults to false; keep false on deployed replicas.
 
