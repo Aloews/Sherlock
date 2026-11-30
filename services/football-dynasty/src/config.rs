@@ -26,7 +26,11 @@ impl Config {
         let allowed_origin = required("FD_ALLOWED_ORIGIN")?;
         let telegram_bot_token = required("FD_TELEGRAM_BOT_TOKEN")?;
         if telegram_bot_token.trim().is_empty() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "FD_TELEGRAM_BOT_TOKEN must not be empty").into());
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "FD_TELEGRAM_BOT_TOKEN must not be empty",
+            )
+            .into());
         }
         let run_migrations = env::var("FD_RUN_MIGRATIONS")
             .unwrap_or_else(|_| "false".to_owned())
