@@ -4,16 +4,23 @@ use axum::{
     middleware::Next,
     response::Response,
 };
-use sqlx::PgPool;
+use chrono::Utc;
+use hmac::{Hmac, Mac};
+use serde_json::Value;
+use sha2::Sha256;
+use std::collections::BTreeMap;
+use url::form_urlencoded;
 
 use crate::{errors::ApiError, state::AppState};
+
+type HmacSha256 = Hmac<Sha256>;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Identity {
     pub telegram_id: i64,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum VerifyError {
     Invalid,
     Unavailable,
@@ -25,43 +32,105 @@ pub trait IdentityVerifier: Send + Sync {
 }
 
 #[derive(Clone)]
-pub struct PostgresIdentityVerifier {
-    db: PgPool,
+pub struct TelegramIdentityVerifier {
+    bot_token: String,
 }
 
-impl PostgresIdentityVerifier {
-    pub fn new(db: PgPool) -> Self {
-        Self { db }
+impl TelegramIdentityVerifier {
+    pub fn new(bot_token: impl Into<String>) -> Result<Self, &'static str> {
+        let bot_token = bot_token.into();
+        if bot_token.trim().is_empty() {
+            return Err("Telegram bot token must not be empty");
+        }
+        Ok(Self { bot_token })
     }
 }
 
 #[async_trait]
-impl IdentityVerifier for PostgresIdentityVerifier {
+impl IdentityVerifier for TelegramIdentityVerifier {
     async fn verify(&self, init_data: &str) -> Result<i64, VerifyError> {
-        let result = async {
-            let mut tx = self.db.begin().await?;
-            crate::fd_query!("SET LOCAL ROLE fd_runtime")
-                .execute(&mut *tx)
-                .await?;
-            let telegram_id =
-                crate::fd_query_scalar!(Option<i64>, "SELECT public.tg_validate_init_data($1)")
-                    .bind(init_data)
-                    .fetch_one(&mut *tx)
-                    .await?;
-            tx.commit().await?;
-            Ok::<_, sqlx::Error>(telegram_id)
-        }
-        .await;
+        verify_telegram_init_data(&self.bot_token, init_data, Utc::now().timestamp())
+    }
+}
 
-        match result {
-            Ok(Some(telegram_id)) if telegram_id > 0 => Ok(telegram_id),
-            Ok(_) => Err(VerifyError::Invalid),
-            Err(error) => {
-                tracing::error!(error = %error, "Telegram initData verification query failed");
-                Err(VerifyError::Unavailable)
-            }
+fn decode_hash(value: &str) -> Result<Vec<u8>, VerifyError> {
+    if value.len() != 64 || !value.is_ascii() {
+        return Err(VerifyError::Invalid);
+    }
+
+    (0..value.len())
+        .step_by(2)
+        .map(|index| {
+            u8::from_str_radix(&value[index..index + 2], 16).map_err(|_| VerifyError::Invalid)
+        })
+        .collect()
+}
+
+fn verify_telegram_init_data(
+    bot_token: &str,
+    init_data: &str,
+    now_unix: i64,
+) -> Result<i64, VerifyError> {
+    if init_data.is_empty() || init_data.len() > 8192 || bot_token.is_empty() {
+        return Err(VerifyError::Invalid);
+    }
+
+    let mut fields = BTreeMap::<String, String>::new();
+    for (key, value) in form_urlencoded::parse(init_data.as_bytes()) {
+        if key.is_empty() || fields.insert(key.into_owned(), value.into_owned()).is_some() {
+            return Err(VerifyError::Invalid);
         }
     }
+
+    let supplied_hash = decode_hash(
+        fields
+            .remove("hash")
+            .as_deref()
+            .ok_or(VerifyError::Invalid)?,
+    )?;
+
+    let auth_date = fields
+        .get("auth_date")
+        .and_then(|value| value.parse::<i64>().ok())
+        .filter(|value| *value > 0)
+        .ok_or(VerifyError::Invalid)?;
+    if auth_date > now_unix.saturating_add(30)
+        || now_unix.saturating_sub(auth_date) > 24 * 60 * 60
+    {
+        return Err(VerifyError::Invalid);
+    }
+
+    let user: Value = serde_json::from_str(
+        fields.get("user").ok_or(VerifyError::Invalid)?,
+    )
+    .map_err(|_| VerifyError::Invalid)?;
+    let telegram_id = user
+        .get("id")
+        .and_then(Value::as_i64)
+        .filter(|id| *id > 0)
+        .ok_or(VerifyError::Invalid)?;
+
+    let data_check_string = fields
+        .iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    // Telegram Mini Apps: secret_key = HMAC_SHA256("WebAppData", bot_token),
+    // then verify HMAC_SHA256(secret_key, data_check_string) against the hash.
+    let mut secret_mac =
+        HmacSha256::new_from_slice(b"WebAppData").map_err(|_| VerifyError::Unavailable)?;
+    secret_mac.update(bot_token.as_bytes());
+    let secret_key = secret_mac.finalize().into_bytes();
+
+    let mut data_mac =
+        HmacSha256::new_from_slice(&secret_key).map_err(|_| VerifyError::Unavailable)?;
+    data_mac.update(data_check_string.as_bytes());
+    data_mac
+        .verify_slice(&supplied_hash)
+        .map_err(|_| VerifyError::Invalid)?;
+
+    Ok(telegram_id)
 }
 
 pub async fn authenticate(
@@ -84,4 +153,103 @@ pub async fn authenticate(
 
     request.extensions_mut().insert(Identity { telegram_id });
     Ok(next.run(request).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{HmacSha256, TelegramIdentityVerifier, VerifyError, verify_telegram_init_data};
+    use std::collections::BTreeMap;
+    use url::form_urlencoded;
+
+    fn signed_init_data(bot_token: &str, user_id: i64, auth_date: i64) -> String {
+        let mut fields = BTreeMap::from([
+            ("auth_date".to_string(), auth_date.to_string()),
+            (
+                "user".to_string(),
+                format!(r#"{{"id":{user_id},"first_name":"Test"}}"#),
+            ),
+            ("query_id".to_string(), "AAE-test-query".to_string()),
+        ]);
+        let data_check_string = fields
+            .iter()
+            .map(|(key, value)| format!("{key}={value}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        let mut secret_mac = HmacSha256::new_from_slice(b"WebAppData").unwrap();
+        secret_mac.update(bot_token.as_bytes());
+        let secret_key = secret_mac.finalize().into_bytes();
+
+        let mut data_mac = HmacSha256::new_from_slice(&secret_key).unwrap();
+        data_mac.update(data_check_string.as_bytes());
+        let hash = data_mac
+            .finalize()
+            .into_bytes()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        fields.insert("hash".into(), hash);
+
+        let mut serializer = form_urlencoded::Serializer::new(String::new());
+        for (key, value) in fields {
+            serializer.append_pair(&key, &value);
+        }
+        serializer.finish()
+    }
+
+    #[test]
+    fn accepts_valid_telegram_init_data() {
+        let init_data = signed_init_data("test-token", 123456789, 1_800_000_000);
+        assert_eq!(
+            verify_telegram_init_data("test-token", &init_data, 1_800_000_030),
+            Ok(123456789)
+        );
+    }
+
+    #[test]
+    fn rejects_tampered_data_and_wrong_bot_token() {
+        let init_data = signed_init_data("test-token", 123456789, 1_800_000_000);
+        assert_eq!(
+            verify_telegram_init_data("wrong-token", &init_data, 1_800_000_030),
+            Err(VerifyError::Invalid)
+        );
+        let tampered = init_data.replace("123456789", "987654321");
+        assert_eq!(
+            verify_telegram_init_data("test-token", &tampered, 1_800_000_030),
+            Err(VerifyError::Invalid)
+        );
+    }
+
+    #[test]
+    fn rejects_expired_and_future_auth_dates() {
+        let expired = signed_init_data("test-token", 123456789, 1_700_000_000);
+        assert_eq!(
+            verify_telegram_init_data("test-token", &expired, 1_800_000_000),
+            Err(VerifyError::Invalid)
+        );
+        let future = signed_init_data("test-token", 123456789, 1_800_000_100);
+        assert_eq!(
+            verify_telegram_init_data("test-token", &future, 1_800_000_000),
+            Err(VerifyError::Invalid)
+        );
+    }
+
+    #[test]
+    fn rejects_duplicate_fields_and_malformed_payloads() {
+        let init_data = signed_init_data("test-token", 123456789, 1_800_000_000);
+        let duplicated = format!("{init_data}&auth_date=1800000000");
+        assert_eq!(
+            verify_telegram_init_data("test-token", &duplicated, 1_800_000_030),
+            Err(VerifyError::Invalid)
+        );
+        assert_eq!(
+            verify_telegram_init_data("test-token", "user=%7B%22id%22%3A1%7D", 1_800_000_030),
+            Err(VerifyError::Invalid)
+        );
+    }
+
+    #[tokio::test]
+    async fn empty_bot_token_is_rejected_at_configuration_time() {
+        assert!(TelegramIdentityVerifier::new(" ").is_err());
+    }
 }
