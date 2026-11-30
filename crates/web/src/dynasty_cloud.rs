@@ -31,6 +31,13 @@ struct WorldEventSummary {
     state: String,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+struct EligibleHeir {
+    id: String,
+    full_name: String,
+    age: i32,
+}
+
 fn api_base() -> Option<&'static str> {
     option_env!("SHERLOCK_DYNASTY_API_URL")
         .map(str::trim)
@@ -172,12 +179,96 @@ fn respond_world_event(
     });
 }
 
+#[cfg(target_arch = "wasm32")]
+async fn load_eligible_heirs(
+    init_data: &str,
+    campaign_id: &str,
+) -> Result<Vec<EligibleHeir>, String> {
+    api_request(
+        init_data,
+        "GET",
+        &format!("/api/v1/campaigns/{campaign_id}/succession/preview"),
+        None,
+        None,
+    )
+    .await
+}
+
+#[cfg(target_arch = "wasm32")]
+fn execute_succession(
+    init_data: String,
+    campaign_id: String,
+    heir_id: String,
+    set_campaigns: WriteSignal<Vec<CampaignSummary>>,
+    set_selected_detail: WriteSignal<Option<CampaignDetail>>,
+    set_world_events: WriteSignal<Vec<WorldEventSummary>>,
+    set_eligible_heirs: WriteSignal<Vec<EligibleHeir>>,
+    set_notice: WriteSignal<Option<String>>,
+) {
+    wasm_bindgen_futures::spawn_local(async move {
+        let body = serde_json::json!({ "heir_id": heir_id }).to_string();
+        match api_request::<serde_json::Value>(
+            &init_data,
+            "POST",
+            &format!("/api/v1/campaigns/{campaign_id}/succession"),
+            Some(body),
+            Some(idempotency_key("succession")),
+        )
+        .await
+        {
+            Ok(_) => {
+                match api_request::<CampaignDetail>(
+                    &init_data,
+                    "GET",
+                    &format!("/api/v1/campaigns/{campaign_id}"),
+                    None,
+                    None,
+                )
+                .await
+                {
+                    Ok(detail) => set_selected_detail.set(Some(detail)),
+                    Err(error) => {
+                        set_notice.set(Some(error));
+                        return;
+                    }
+                }
+                match api_request::<Vec<CampaignSummary>>(
+                    &init_data,
+                    "GET",
+                    "/api/v1/campaigns",
+                    None,
+                    None,
+                )
+                .await
+                {
+                    Ok(items) => set_campaigns.set(items),
+                    Err(error) => {
+                        set_notice.set(Some(error));
+                        return;
+                    }
+                }
+                match load_world_events(&init_data, &campaign_id).await {
+                    Ok(events) => set_world_events.set(events),
+                    Err(error) => {
+                        set_notice.set(Some(error));
+                        return;
+                    }
+                }
+                set_eligible_heirs.set(Vec::new());
+                set_notice.set(Some("Преемник назначен. Кампания продолжена от имени нового главы династии.".into()));
+            }
+            Err(error) => set_notice.set(Some(error)),
+        }
+    });
+}
+
 #[component]
 pub fn DynastyCloudPanel() -> impl IntoView {
     #[cfg(target_arch = "wasm32")]
     let (auth_data, set_auth_data) = signal(None::<String>);
     let (campaigns, set_campaigns) = signal(Vec::<CampaignSummary>::new());
     let (world_events, set_world_events) = signal(Vec::<WorldEventSummary>::new());
+    let (eligible_heirs, set_eligible_heirs) = signal(Vec::<EligibleHeir>::new());
     let (selected_id, set_selected_id) = signal(String::new());
     let (selected_detail, set_selected_detail) = signal(None::<CampaignDetail>);
     let (notice, set_notice) = signal::<Option<String>>(None);
@@ -190,7 +281,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
     let (heir_age, set_heir_age) = signal("18".to_string());
 
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = (set_campaigns, set_selected_detail, set_notice, set_world_events);
+    let _ = (set_campaigns, set_selected_detail, set_notice, set_world_events, set_eligible_heirs);
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -226,7 +317,16 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                             )
                             .await
                             {
+                                let succession_pending = detail.campaign.status == "succession_pending";
                                 set_selected_detail.set(Some(detail));
+                                if succession_pending {
+                                    match load_eligible_heirs(&init_data, &first.id).await {
+                                        Ok(heirs) => set_eligible_heirs.set(heirs),
+                                        Err(error) => set_notice.set(Some(error)),
+                                    }
+                                } else {
+                                    set_eligible_heirs.set(Vec::new());
+                                }
                             }
                             if let Ok(events) = load_world_events(&init_data, &first.id).await {
                                 set_world_events.set(events);
@@ -368,7 +468,16 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                     .await
                     {
                         Ok(detail) => {
+                            let succession_pending = detail.campaign.status == "succession_pending";
                             set_selected_detail.set(Some(detail));
+                            if succession_pending {
+                                match load_eligible_heirs(&init_data, &id).await {
+                                    Ok(heirs) => set_eligible_heirs.set(heirs),
+                                    Err(error) => set_notice.set(Some(error)),
+                                }
+                            } else {
+                                set_eligible_heirs.set(Vec::new());
+                            }
                             match load_world_events(&init_data, &id).await {
                                 Ok(events) => set_world_events.set(events),
                                 Err(error) => set_notice.set(Some(error)),
@@ -532,7 +641,16 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                                     None,
                                                 ).await {
                                                     Ok(detail) => {
+                                                        let succession_pending = detail.campaign.status == "succession_pending";
                                                         set_selected_detail.set(Some(detail));
+                                                        if succession_pending {
+                                                            match load_eligible_heirs(&init_data, &campaign_id).await {
+                                                                Ok(heirs) => set_eligible_heirs.set(heirs),
+                                                                Err(error) => set_notice.set(Some(error)),
+                                                            }
+                                                        } else {
+                                                            set_eligible_heirs.set(Vec::new());
+                                                        }
                                                         set_notice.set(None);
                                                     }
                                                     Err(error) => set_notice.set(Some(error)),
@@ -628,6 +746,48 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                             <button type="button" on:click=add_heir>"Добавить наследника"</button>
                         </label>
                     </div>
+                    {move || if detail.campaign.status == "succession_pending" {
+                        view! {
+                            <div class="dynasty-cloud-succession">
+                                <strong>"Преемственность династии"</strong>
+                                <p>"Выберите совершеннолетнего наследника, чтобы продолжить кампанию."</p>
+                                {move || {
+                                    let heirs = eligible_heirs.get();
+                                    if heirs.is_empty() {
+                                        view! { <p class="dynasty-cloud-empty">"Нет доступных совершеннолетних наследников."</p> }.into_any()
+                                    } else {
+                                        heirs.into_iter().map(|heir| {
+                                            let heir_id = heir.id.clone();
+                                            let heir_label = format!("{} · {} лет", heir.full_name, heir.age);
+                                            view! {
+                                                <button type="button" class="dynasty-cloud-succession-choice"
+                                                    on:click=move |_| {
+                                                        #[cfg(target_arch = "wasm32")]
+                                                        if let Some(init_data) = auth_data.get() {
+                                                            execute_succession(
+                                                                init_data,
+                                                                selected_id.get(),
+                                                                heir_id.clone(),
+                                                                set_campaigns,
+                                                                set_selected_detail,
+                                                                set_world_events,
+                                                                set_eligible_heirs,
+                                                                set_notice,
+                                                            );
+                                                        }
+                                                    }>
+                                                    {format!("Передать управление: {heir_label}")}
+                                                </button>
+                                            }
+                                        }).collect_view().into_any()
+                                    }
+                                }}
+                            </div>
+                        }.into_any()
+                    } else {
+                        ().into_any()
+                    }}
+
                 </div>
             })}
         </section>
