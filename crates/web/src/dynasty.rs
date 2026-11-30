@@ -37,6 +37,20 @@ fn save_campaign(_campaign: &Campaign) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_arch = "wasm32")]
+fn delete_campaign() -> Result<(), String> {
+    web_sys::window()
+        .and_then(|window| window.local_storage().ok().flatten())
+        .ok_or_else(|| "Хранилище браузера недоступно".to_string())?
+        .remove_item(SAVE_KEY)
+        .map_err(|_| "Браузер не удалил локальное сохранение".to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn delete_campaign() -> Result<(), String> {
+    Ok(())
+}
+
 fn save_and_set(
     campaign: Campaign,
     set_campaign: WriteSignal<Option<Campaign>>,
@@ -159,15 +173,12 @@ pub fn DynastyApp() -> impl IntoView {
         }
     };
 
-    let reset_campaign = move |_| {
-        #[cfg(target_arch = "wasm32")]
-        if let Some(storage) =
-            web_sys::window().and_then(|window| window.local_storage().ok().flatten())
-        {
-            let _ = storage.remove_item(SAVE_KEY);
+    let reset_campaign = move |_| match delete_campaign() {
+        Ok(()) => {
+            set_campaign.set(None);
+            set_notice.set(Some("Локальное сохранение удалено.".into()));
         }
-        set_campaign.set(None);
-        set_notice.set(Some("Локальное сохранение удалено.".into()));
+        Err(error) => set_notice.set(Some(error)),
     };
 
     view! {
