@@ -26,7 +26,9 @@ The panel currently supports:
 - loading a selected campaign from the API;
 - advancing the game calendar by one day;
 - adding an heir;
+- advancing the calendar by one day or a bounded 31-day step;
 - listing persisted world incidents and responding to the first club-theft incident with help, report or ignore;
+- previewing eligible heirs and executing succession when the founder dies;
 - re-reading the campaign and event feed after mutations and on a fresh page load.
 
-The existing club/squad interface still uses local browser storage. The cloud panel does not yet replace those local workflows. Production API routing, `FD_ALLOWED_ORIGIN`, `FD_TELEGRAM_BOT_TOKEN`, a dedicated database and authenticated end-to-end verification are not configured yet. A successful frontend build is not evidence that the panel is connected to a live backend.
+The existing club/squad interface still uses local browser storage. The cloud panel does not yet provide season tables or match reports. Production API routing, `FD_ALLOWED_ORIGIN`, `FD_TELEGRAM_BOT_TOKEN`, a dedicated database and authenticated end-to-end verification are not configured yet. A successful frontend build is not evidence that the panel is connected to a live backend.
