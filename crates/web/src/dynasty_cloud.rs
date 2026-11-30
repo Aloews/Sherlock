@@ -556,8 +556,11 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                     } else {
                         events.into_iter().map(|event| {
                             let event_id = event.id.clone();
+                            #[cfg(target_arch = "wasm32")]
                             let help_event_id = event_id.clone();
+                            #[cfg(target_arch = "wasm32")]
                             let report_event_id = event_id.clone();
+                            #[cfg(target_arch = "wasm32")]
                             let ignore_event_id = event_id.clone();
                             let is_respondable = event.event_type == "theft_near_club" && event.state == "known";
                             let title = event.event_type.replace('_', " ");
