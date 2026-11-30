@@ -10,20 +10,21 @@
 - Living-world incident chain with location, actor knowledge, witnesses, persisted facts, delayed second-order reactions and idempotency.
 - PostgreSQL-backed integration coverage for campaign lifecycle, owner isolation, event resolution, seasons, match events, ledgers and succession.
 
-## Leptos client added in the new repository
+## Existing Leptos client — current reality
 
 - A mode tab opens Football Dynasty alongside Football Alias.
-- Campaign list and campaign creation.
-- Dynasty/founder/club overview and family roster.
-- Add an heir, advance the calendar, resolve event choices.
-- Show cash accounts, chronicle, league standings and season fixtures.
-- Reads Telegram Mini App `initData` from the Telegram WebApp bridge and sends it to the backend; the browser never supplies an owner ID.
-- Uses `SHERLOCK_DYNASTY_API_URL` at compile time, defaulting to same-origin API paths.
+- The current screen still uses the local `sherlock-dynasty-core::Campaign` model and browser localStorage.
+- Create, train, advance matchday, change formation, add heir and reset actions are local-only; they do not call the imported Axum API.
+- Local save state now changes only after storage succeeds; deletion errors are surfaced instead of claiming the save was removed.
+- The client does not yet read Telegram Mini App `initData`, send authenticated API requests, list server campaigns or restore a PostgreSQL-backed campaign.
+- The API/client contract and deployment URL are not yet wired. Do not describe the game as cloud-connected.
 
 ## Not yet production-ready
 
-- A dedicated database, new-service Telegram verifier and runtime credentials.
-- API hosting, routing, production CORS origin and authenticated browser/Telegram smoke tests.
+- A dedicated database and restricted runtime database credentials.
+- `FD_TELEGRAM_BOT_TOKEN` configured as a backend-only secret.
+- API hosting, frontend API routing, exact production CORS origin and authenticated browser/Telegram smoke tests.
+- Cloud client integration for create/list/read, time advance, event response, season/match report and succession, followed by save/reload verification.
 - Backup/restore, production telemetry and recovery checks.
 - Full game-design target: multiple countries/competitions, deeper contracts/transfers, extended family legal system, politics, multi-club holdings and long-running autonomous NPC simulation.
 
@@ -32,9 +33,9 @@
 1. Green formatter, Clippy, Rust/WASM, browser-bundle, PostgreSQL integration and release builds on the exact commit.
 2. Verify RLS and cross-owner denial tests.
 3. Provision a separate database. Do not reuse legacy production DB, secrets or bot token.
-4. Provision the new Telegram identity verifier and restricted runtime role.
+4. Configure the Rust Telegram HMAC verifier with a backend-only `FD_TELEGRAM_BOT_TOKEN` secret and restricted runtime role.
 5. Deploy the API separately from the static frontend; verify health/readiness and exact CORS.
-6. Merge/deploy the Leptos client only when API configuration is ready.
+6. Implement and verify the Leptos-to-API integration; do not claim server persistence while the client remains local-only.
 7. Confirm authenticated create/save/reload, idempotent commands, calendar, event choices, season/match report, ledger balance, event causality and succession before calling the mode production-ready.
 
 A successful code build or disposable PostgreSQL test does not prove the public production game is deployed.
