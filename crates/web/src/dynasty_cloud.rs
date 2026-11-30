@@ -22,6 +22,15 @@ struct CampaignDetail {
     campaign: CampaignSummary,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+struct WorldEventSummary {
+    id: String,
+    event_type: String,
+    game_day: i32,
+    location_key: String,
+    state: String,
+}
+
 fn api_base() -> Option<&'static str> {
     option_env!("SHERLOCK_DYNASTY_API_URL")
         .map(str::trim)
@@ -116,11 +125,59 @@ fn idempotency_key(prefix: &str) -> String {
     )
 }
 
+#[cfg(target_arch = "wasm32")]
+async fn load_world_events(
+    init_data: &str,
+    campaign_id: &str,
+) -> Result<Vec<WorldEventSummary>, String> {
+    api_request(
+        init_data,
+        "GET",
+        &format!("/api/v1/campaigns/{campaign_id}/world/events"),
+        None,
+        None,
+    )
+    .await
+}
+
+#[cfg(target_arch = "wasm32")]
+fn respond_world_event(
+    init_data: String,
+    campaign_id: String,
+    event_id: String,
+    response: String,
+    set_world_events: WriteSignal<Vec<WorldEventSummary>>,
+    set_notice: WriteSignal<Option<String>>,
+) {
+    wasm_bindgen_futures::spawn_local(async move {
+        let body = serde_json::json!({ "response": response }).to_string();
+        match api_request::<serde_json::Value>(
+            &init_data,
+            "POST",
+            &format!("/api/v1/campaigns/{campaign_id}/world/events/{event_id}/respond"),
+            Some(body),
+            Some(idempotency_key("world")),
+        )
+        .await
+        {
+            Ok(_) => match load_world_events(&init_data, &campaign_id).await {
+                Ok(events) => {
+                    set_world_events.set(events);
+                    set_notice.set(Some("Реакция сохранена. Мир обработает отложенные последствия при продвижении времени.".into()));
+                }
+                Err(error) => set_notice.set(Some(error)),
+            },
+            Err(error) => set_notice.set(Some(error)),
+        }
+    });
+}
+
 #[component]
 pub fn DynastyCloudPanel() -> impl IntoView {
     #[cfg(target_arch = "wasm32")]
     let (auth_data, set_auth_data) = signal(None::<String>);
     let (campaigns, set_campaigns) = signal(Vec::<CampaignSummary>::new());
+    let (world_events, set_world_events) = signal(Vec::<WorldEventSummary>::new());
     let (selected_id, set_selected_id) = signal(String::new());
     let (selected_detail, set_selected_detail) = signal(None::<CampaignDetail>);
     let (notice, set_notice) = signal::<Option<String>>(None);
@@ -133,7 +190,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
     let (heir_age, set_heir_age) = signal("18".to_string());
 
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = (set_campaigns, set_selected_detail, set_notice);
+    let _ = (set_campaigns, set_selected_detail, set_notice, set_world_events);
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -167,6 +224,9 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                             .await
                             {
                                 set_selected_detail.set(Some(detail));
+                            }
+                            if let Ok(events) = load_world_events(&init_data, &first.id).await {
+                                set_world_events.set(events);
                             }
                         }
                         set_campaigns.set(items);
@@ -234,6 +294,10 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                             Ok(detail) => set_selected_detail.set(Some(detail)),
                             Err(error) => set_notice.set(Some(error)),
                         }
+                        match load_world_events(&init_data, &created.id).await {
+                            Ok(events) => set_world_events.set(events),
+                            Err(error) => set_notice.set(Some(error)),
+                        }
                         match api_request::<Vec<CampaignSummary>>(
                             &init_data,
                             "GET",
@@ -299,6 +363,10 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                     {
                         Ok(detail) => {
                             set_selected_detail.set(Some(detail));
+                            match load_world_events(&init_data, &id).await {
+                                Ok(events) => set_world_events.set(events),
+                                Err(error) => set_notice.set(Some(error)),
+                            }
                             set_notice.set(Some("Игровой день сохранён на сервере.".into()));
                         }
                         Err(error) => set_notice.set(Some(error)),
@@ -461,12 +529,71 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                                     }
                                                     Err(error) => set_notice.set(Some(error)),
                                                 }
+                                                match load_world_events(&init_data, &campaign_id).await {
+                                                    Ok(events) => set_world_events.set(events),
+                                                    Err(error) => set_notice.set(Some(error)),
+                                                }
                                             });
                                         }
                                     }>
                                     <span><strong>{item.name.clone()}</strong><small>{format!("{} · {}", item.status, item.game_date)}</small></span>
                                     <b>{item.current_year}</b>
                                 </button>
+                            }
+                        }).collect_view().into_any()
+                    }
+                }}
+            </div>
+            <div class="dynasty-cloud-events">
+                <div class="dynasty-cloud-list-heading">
+                    <strong>"СОБЫТИЯ МИРА"</strong>
+                    <span>{move || world_events.get().len()}</span>
+                </div>
+                {move || {
+                    let events = world_events.get();
+                    if events.is_empty() {
+                        view! { <p class="dynasty-cloud-empty">"Новых или известных событий пока нет."</p> }.into_any()
+                    } else {
+                        events.into_iter().map(|event| {
+                            let event_id = event.id.clone();
+                            let is_respondable = event.event_type == "theft_near_club" && event.state == "known";
+                            let title = event.event_type.replace('_', " ");
+                            let day = event.game_day;
+                            let location = event.location_key.clone();
+                            let state = event.state.clone();
+                            view! {
+                                <article class="dynasty-cloud-event">
+                                    <div>
+                                        <strong>{title}</strong>
+                                        <small>{format!("День {day} · {location} · {state}")}</small>
+                                    </div>
+                                    {if is_respondable {
+                                        view! {
+                                            <div class="dynasty-cloud-event-actions">
+                                                <button type="button" on:click=move |_| {
+                                                    #[cfg(target_arch = "wasm32")]
+                                                    if let Some(init_data) = auth_data.get() {
+                                                        respond_world_event(init_data, selected_id.get(), event_id.clone(), "help".into(), set_world_events, set_notice);
+                                                    }
+                                                }>"Помочь"</button>
+                                                <button type="button" on:click=move |_| {
+                                                    #[cfg(target_arch = "wasm32")]
+                                                    if let Some(init_data) = auth_data.get() {
+                                                        respond_world_event(init_data, selected_id.get(), event_id.clone(), "report".into(), set_world_events, set_notice);
+                                                    }
+                                                }>"Сообщить"</button>
+                                                <button type="button" on:click=move |_| {
+                                                    #[cfg(target_arch = "wasm32")]
+                                                    if let Some(init_data) = auth_data.get() {
+                                                        respond_world_event(init_data, selected_id.get(), event_id.clone(), "ignore".into(), set_world_events, set_notice);
+                                                    }
+                                                }>"Игнорировать"</button>
+                                            </div>
+                                        }.into_any()
+                                    } else {
+                                        ().into_any()
+                                    }}
+                                </article>
                             }
                         }).collect_view().into_any()
                     }
