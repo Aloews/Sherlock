@@ -30,5 +30,5 @@ Campaign time is paused between player commands and advances in bounded day-leve
 - New Telegram identity verifier and secret, independent of the old application.
 - Migrations applied only to the new database.
 - API deployed independently, with health/readiness verified.
-- Leptos screen connected to the API.
+- Leptos cloud panel is compiled only when `SHERLOCK_DYNASTY_API_URL` is configured; it supports authenticated campaign list/create/read, day advance and heir creation. Full event/season/match/succession UI and live smoke tests remain.
 - Authenticated create/save/reload, season, event and succession tests pass.
