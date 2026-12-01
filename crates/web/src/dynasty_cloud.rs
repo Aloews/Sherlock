@@ -1317,7 +1317,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
 
 #[cfg(test)]
 mod api_base_tests {
-    use super::normalize_api_base;
+    use super::{normalize_api_base, DEFAULT_API_URL};
 
     #[test]
     fn accepts_the_verified_railway_api_domain() {
