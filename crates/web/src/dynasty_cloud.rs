@@ -531,7 +531,7 @@ fn reload_cloud_campaigns(
 }
 
 #[component]
-pub fn DynastyCloudPanel() -> impl Into_view {
+pub fn DynastyCloudPanel() -> impl IntoView {
     #[cfg(target_arch = "wasm32")]
     let (auth_data, set_auth_data) = signal(None::<String>);
     let (campaigns, set_campaigns) = signal(Vec::<CampaignSummary>::new());
