@@ -610,12 +610,11 @@ pub fn DynastyCloudPanel() -> impl Into_view {
                 }
             };
             set_api_url.set(saved.clone().unwrap_or_default());
-            let Some(base) = saved else {
+            if saved.is_none() {
                 set_auth_data.set(None);
                 set_notice.set(Some("Адрес API не задан. Введите HTTPS URL или локальный localhost.".into()));
                 return;
-            };
-            let _ = base;
+            }
             let Some(init_data) = telegram_init_data() else {
                 set_auth_data.set(None);
                 set_notice.set(Some(
