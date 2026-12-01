@@ -101,6 +101,8 @@ struct FixtureMatchView {
     heatmaps: Vec<PlayerHeatmapView>,
 }
 
+const DEFAULT_API_URL: &str = "https://football-dynasty-api-production.up.railway.app";
+
 #[cfg(target_arch = "wasm32")]
 const API_BASE_KEY: &str = "sherlock.football-dynasty.api-base.v1";
 
@@ -542,7 +544,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
     let (selected_id, set_selected_id) = signal(String::new());
     let (selected_detail, set_selected_detail) = signal(None::<CampaignDetail>);
     let (notice, set_notice) = signal::<Option<String>>(None);
-    let (api_url, set_api_url) = signal(api_base().unwrap_or_default());
+    let (api_url, set_api_url) = signal(api_base().unwrap_or_else(|| DEFAULT_API_URL.to_string()));
     let (campaign_name, set_campaign_name) = signal("Новая династия".to_string());
     let (founder_name, set_founder_name) = signal("Александр".to_string());
     let (dynasty_name, set_dynasty_name) = signal("Дом Северных".to_string());
@@ -1316,6 +1318,14 @@ pub fn DynastyCloudPanel() -> impl IntoView {
 #[cfg(test)]
 mod api_base_tests {
     use super::normalize_api_base;
+
+    #[test]
+    fn accepts_the_verified_railway_api_domain() {
+        assert_eq!(
+            normalize_api_base(DEFAULT_API_URL),
+            Some(DEFAULT_API_URL.to_string())
+        );
+    }
 
     #[test]
     fn trims_https_base_and_trailing_slash() {
