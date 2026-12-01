@@ -897,6 +897,17 @@ h1, h2, p { margin-top: 0; }
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
 }
+.dynasty-cloud-connect {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 14px;
+}
+.dynasty-cloud-connect .dynasty-primary {
+    min-height: 44px;
+    margin-top: 0;
+}
+
 .dynasty-cloud-form > button {
     align-self: end;
     min-height: 44px;
@@ -997,6 +1008,7 @@ h1, h2, p { margin-top: 0; }
     .dynasty-cloud-form { grid-template-columns: 1fr; }
     .dynasty-cloud-heir { width: 100%; }
     .dynasty-cloud-heir input { flex: 1 1 100px; }
+    .dynasty-cloud-connect { grid-template-columns: 1fr; }
 }
 
 
