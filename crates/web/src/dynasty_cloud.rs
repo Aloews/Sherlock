@@ -1312,3 +1312,43 @@ pub fn DynastyCloudPanel() -> impl Into_view {
         </section>
     }
 }
+
+#[cfg(test)]
+mod api_base_tests {
+    use super::normalize_api_base;
+
+    #[test]
+    fn trims_https_base_and_trailing_slash() {
+        assert_eq!(
+            normalize_api_base("  https://api.example.test/fd/  "),
+            Some("https://api.example.test/fd".to_string())
+        );
+    }
+
+    #[test]
+    fn allows_http_only_for_loopback_development() {
+        assert_eq!(
+            normalize_api_base("http://localhost:8080"),
+            Some("http://localhost:8080".to_string())
+        );
+        assert_eq!(
+            normalize_api_base("http://127.0.0.1:8080"),
+            Some("http://127.0.0.1:8080".to_string())
+        );
+        assert_eq!(normalize_api_base("http://api.example.test"), None);
+    }
+
+    #[test]
+    fn rejects_credentials_query_and_fragment() {
+        assert_eq!(normalize_api_base("https://user:pass@api.example.test"), None);
+        assert_eq!(normalize_api_base("https://api.example.test?token=x"), None);
+        assert_eq!(normalize_api_base("https://api.example.test#section"), None);
+    }
+
+    #[test]
+    fn rejects_non_http_schemes_and_blank_values() {
+        assert_eq!(normalize_api_base("javascript:alert(1)"), None);
+        assert_eq!(normalize_api_base(""), None);
+        assert_eq!(normalize_api_base("   "), None);
+    }
+}
