@@ -101,11 +101,68 @@ struct FixtureMatchView {
     heatmaps: Vec<PlayerHeatmapView>,
 }
 
-fn api_base() -> Option<&'static str> {
-    option_env!("SHERLOCK_DYNASTY_API_URL")
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(|value| value.trim_end_matches('/'))
+#[cfg(target_arch = "wasm32")]
+const API_BASE_KEY: &str = "sherlock.football-dynasty.api-base.v1";
+
+fn normalize_api_base(raw: &str) -> Option<String> {
+    let value = raw.trim().trim_end_matches('/');
+    if value.is_empty()
+        || value.contains('?')
+        || value.contains('#')
+        || value.contains(' ')
+        || value.contains('\\')
+        || value.contains('\n')
+        || value.contains('\r')
+    {
+        return None;
+    }
+    let (scheme, rest) = value.split_once("://")?;
+    if scheme != "https" && scheme != "http" {
+        return None;
+    }
+    let authority = rest.split('/').next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    if scheme == "http"
+        && !(authority == "localhost"
+            || authority.starts_with("localhost:")
+            || authority == "127.0.0.1"
+            || authority.starts_with("127.0.0.1:")
+            || authority == "[::1]"
+            || authority.starts_with("[::1]:"))
+    {
+        return None;
+    }
+    Some(value.to_string())
+}
+
+fn compiled_api_base() -> Option<String> {
+    option_env!("SHERLOCK_DYNASTY_API_URL").and_then(normalize_api_base)
+}
+
+fn api_base() -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(saved) = web_sys::window()
+        .and_then(|window| window.local_storage().ok().flatten())
+        .and_then(|storage| storage.get_item(API_BASE_KEY).ok().flatten())
+        .and_then(|value| normalize_api_base(&value))
+    {
+        return Some(saved);
+    }
+    compiled_api_base()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn save_api_base(value: Option<&str>) -> Result<(), String> {
+    let storage = web_sys::window()
+        .and_then(|window| window.local_storage().ok().flatten())
+        .ok_or_else(|| "Хранилище браузера недоступно".to_string())?;
+    match value {
+        Some(base) => storage.set_item(API_BASE_KEY, base),
+        None => storage.remove_item(API_BASE_KEY),
+    }
+    .map_err(|_| "Не удалось сохранить адрес серверного API".to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -388,8 +445,93 @@ fn open_match_report(
     });
 }
 
+#[cfg(target_arch = "wasm32")]
+fn reload_cloud_campaigns(
+    init_data: String,
+    set_campaigns: WriteSignal<Vec<CampaignSummary>>,
+    set_selected_id: WriteSignal<String>,
+    set_selected_detail: WriteSignal<Option<CampaignDetail>>,
+    set_world_events: WriteSignal<Vec<WorldEventSummary>>,
+    set_eligible_heirs: WriteSignal<Vec<EligibleHeir>>,
+    set_season: WriteSignal<Option<SeasonView>>,
+    set_match_report: WriteSignal<Option<FixtureMatchView>>,
+    set_notice: WriteSignal<Option<String>>,
+) {
+    wasm_bindgen_futures::spawn_local(async move {
+        match api_request::<Vec<CampaignSummary>>(
+            &init_data,
+            "GET",
+            "/api/v1/campaigns",
+            None,
+            None,
+        )
+        .await
+        {
+            Ok(items) => {
+                let mut load_error = None;
+                if let Some(first) = items.first() {
+                    let campaign_id = first.id.clone();
+                    set_selected_id.set(campaign_id.clone());
+                    match api_request::<CampaignDetail>(
+                        &init_data,
+                        "GET",
+                        &format!("/api/v1/campaigns/{campaign_id}"),
+                        None,
+                        None,
+                    )
+                    .await
+                    {
+                        Ok(detail) => {
+                            let succession_pending = detail.campaign.status == "succession_pending";
+                            set_selected_detail.set(Some(detail));
+                            if succession_pending {
+                                match load_eligible_heirs(&init_data, &campaign_id).await {
+                                    Ok(heirs) => set_eligible_heirs.set(heirs),
+                                    Err(error) => load_error = Some(error),
+                                }
+                            } else {
+                                set_eligible_heirs.set(Vec::new());
+                            }
+                        }
+                        Err(error) => {
+                            set_selected_detail.set(None);
+                            set_eligible_heirs.set(Vec::new());
+                            load_error = Some(error);
+                        }
+                    }
+                    match load_world_events(&init_data, &campaign_id).await {
+                        Ok(events) => set_world_events.set(events),
+                        Err(error) => {
+                            set_world_events.set(Vec::new());
+                            load_error = Some(error);
+                        }
+                    }
+                    refresh_season(
+                        init_data.clone(),
+                        campaign_id,
+                        set_season,
+                        set_match_report,
+                        set_notice,
+                    );
+                } else {
+                    set_selected_id.set(String::new());
+                    set_selected_detail.set(None);
+                    set_world_events.set(Vec::new());
+                    set_eligible_heirs.set(Vec::new());
+                    set_season.set(None);
+                    set_match_report.set(None);
+                    load_error = Some("На сервере пока нет кампаний.".to_string());
+                }
+                set_campaigns.set(items);
+                set_notice.set(load_error);
+            }
+            Err(error) => set_notice.set(Some(error)),
+        }
+    });
+}
+
 #[component]
-pub fn DynastyCloudPanel() -> impl IntoView {
+pub fn DynastyCloudPanel() -> impl Into_view {
     #[cfg(target_arch = "wasm32")]
     let (auth_data, set_auth_data) = signal(None::<String>);
     let (campaigns, set_campaigns) = signal(Vec::<CampaignSummary>::new());
@@ -400,6 +542,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
     let (selected_id, set_selected_id) = signal(String::new());
     let (selected_detail, set_selected_detail) = signal(None::<CampaignDetail>);
     let (notice, set_notice) = signal::<Option<String>>(None);
+    let (api_url, set_api_url) = signal(api_base().unwrap_or_default());
     let (campaign_name, set_campaign_name) = signal("Новая династия".to_string());
     let (founder_name, set_founder_name) = signal("Александр".to_string());
     let (dynasty_name, set_dynasty_name) = signal("Дом Северных".to_string());
@@ -413,73 +556,97 @@ pub fn DynastyCloudPanel() -> impl IntoView {
 
     #[cfg(target_arch = "wasm32")]
     {
-        if api_base().is_some() {
         if let Some(init_data) = telegram_init_data() {
+            set_auth_data.set(Some(init_data.clone()));
+            if api_base().is_some() {
+                reload_cloud_campaigns(
+                    init_data,
+                    set_campaigns,
+                    set_selected_id,
+                    set_selected_detail,
+                    set_world_events,
+                    set_eligible_heirs,
+                    set_season,
+                    set_match_report,
+                    set_notice,
+                );
+            } else {
+                set_notice.set(Some(
+                    "Введите URL серверного API и нажмите «Сохранить и подключиться».".into(),
+                ));
+            }
+        } else {
+            set_notice.set(Some(
+                "Откройте карьеру через Telegram Mini App, чтобы подключить сервер и синхронизировать кампании.".into(),
+            ));
+        }
+    }
+
+    let connect_api = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let raw = api_url.get();
+            let saved = if raw.trim().is_empty() {
+                match save_api_base(None) {
+                    Ok(()) => api_base(),
+                    Err(error) => {
+                        set_notice.set(Some(error));
+                        return;
+                    }
+                }
+            } else {
+                let Some(normalized) = normalize_api_base(&raw) else {
+                    set_notice.set(Some(
+                        "Введите HTTPS URL. HTTP разрешён только для localhost.".into(),
+                    ));
+                    return;
+                };
+                match save_api_base(Some(&normalized)) {
+                    Ok(()) => Some(normalized),
+                    Err(error) => {
+                        set_notice.set(Some(error));
+                        return;
+                    }
+                }
+            };
+            set_api_url.set(saved.clone().unwrap_or_default());
+            let Some(base) = saved else {
+                set_auth_data.set(None);
+                set_notice.set(Some("Адрес API не задан. Введите HTTPS URL или локальный localhost.".into()));
+                return;
+            };
+            let _ = base;
+            let Some(init_data) = telegram_init_data() else {
+                set_auth_data.set(None);
+                set_notice.set(Some(
+                    "Адрес сохранён. Откройте приложение через Telegram Mini App для авторизации.".into(),
+                ));
+                return;
+            };
             set_auth_data.set(Some(init_data.clone()));
             set_selected_detail.set(None);
             set_world_events.set(Vec::new());
-            let set_campaigns = set_campaigns;
-            let set_selected_id = set_selected_id;
-            let set_selected_detail = set_selected_detail;
-            let set_notice = set_notice;
-            let set_world_events = set_world_events;
-            wasm_bindgen_futures::spawn_local(async move {
-                match api_request::<Vec<CampaignSummary>>(
-                    &init_data,
-                    "GET",
-                    "/api/v1/campaigns",
-                    None,
-                    None,
-                )
-                .await
-                {
-                    Ok(items) => {
-                        if let Some(first) = items.first() {
-                            set_selected_id.set(first.id.clone());
-                            if let Ok(detail) = api_request::<CampaignDetail>(
-                                &init_data,
-                                "GET",
-                                &format!("/api/v1/campaigns/{}", first.id),
-                                None,
-                                None,
-                            )
-                            .await
-                            {
-                                let succession_pending = detail.campaign.status == "succession_pending";
-                                set_selected_detail.set(Some(detail));
-                                if succession_pending {
-                                    match load_eligible_heirs(&init_data, &first.id).await {
-                                        Ok(heirs) => set_eligible_heirs.set(heirs),
-                                        Err(error) => set_notice.set(Some(error)),
-                                    }
-                                } else {
-                                    set_eligible_heirs.set(Vec::new());
-                                }
-                            }
-                            if let Ok(events) = load_world_events(&init_data, &first.id).await {
-                                set_world_events.set(events);
-                            }
-                            refresh_season(
-                                init_data.clone(),
-                                first.id.clone(),
-                                set_season,
-                                set_match_report,
-                                set_notice,
-                            );
-                        }
-                        set_campaigns.set(items);
-                        set_notice.set(None);
-                    }
-                    Err(error) => set_notice.set(Some(error)),
-                }
-            });
-        } else {
-            set_notice.set(Some(
-                "Откройте карьеру через Telegram Mini App для синхронизации кампаний.".into(),
-            ));
+            set_eligible_heirs.set(Vec::new());
+            set_season.set(None);
+            set_match_report.set(None);
+            set_notice.set(Some("Подключение к серверу…".into()));
+            reload_cloud_campaigns(
+                init_data,
+                set_campaigns,
+                set_selected_id,
+                set_selected_detail,
+                set_world_events,
+                set_eligible_heirs,
+                set_season,
+                set_match_report,
+                set_notice,
+            );
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            set_notice.set(Some("Подключение серверного API доступно в браузерной сборке.".into()));
         }
-    }
+    };
 
     let create_campaign = move |_| {
         #[cfg(target_arch = "wasm32")]
@@ -773,7 +940,6 @@ pub fn DynastyCloudPanel() -> impl IntoView {
     };
 
     view! {
-        <Show when=move || api_base().is_some()>
         <section class="dynasty-cloud-panel">
             <div class="dynasty-cloud-heading">
                 <div>
@@ -782,10 +948,21 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                 </div>
                 <span class="dynasty-cloud-status">"CLOUD API"</span>
             </div>
-            <p class="dynasty-cloud-description">"Сохранение и игровые команды выполняются на сервере. Для доступа откройте режим в Telegram Mini App."</p>
+            <p class="dynasty-cloud-description">"Облачная кампания хранится на сервере. Адрес API можно задать здесь — он сохраняется в браузере и не содержит секретов."</p>
             {move || notice.get().map(|message| view! {
                 <div class="dynasty-cloud-notice" role="status">{message}</div>
             })}
+            <div class="dynasty-cloud-connect">
+                <label class="dynasty-field">
+                    <span>"URL СЕРВЕРНОГО API"</span>
+                    <input type="url" maxlength="240" placeholder="https://football-dynasty-api.example.com"
+                        prop:value=move || api_url.get()
+                        on:input=move |event| set_api_url.set(event_target_value(&event))/>
+                </label>
+                <button type="button" class="dynasty-primary" on:click=connect_api>
+                    "Сохранить и подключиться" <span>"→"</span>
+                </button>
+            </div>
             <div class="dynasty-cloud-form">
                 <label class="dynasty-field">
                     <span>"НАЗВАНИЕ КАМПАНИИ"</span>
@@ -844,6 +1021,9 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                         set_selected_id.set(id.clone());
                                         set_selected_detail.set(None);
                                         set_world_events.set(Vec::new());
+                                        set_eligible_heirs.set(Vec::new());
+                                        set_season.set(None);
+                                        set_match_report.set(None);
                                         #[cfg(target_arch = "wasm32")]
                                         if let Some(init_data) = auth_data.get() {
                                             let campaign_id = id.clone();
@@ -1131,6 +1311,5 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                 </div>
             })}
         </section>
-        </Show>
     }
 }
