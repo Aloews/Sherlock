@@ -446,9 +446,9 @@ pub fn simulate_player_match(
         }
 
         // Deterministic event-backed movement and possession actions.
-        for (squad, active, opposition, direction) in [
-            (home, &home_active, &away_active, 1_i32),
-            (away, &away_active, &home_active, -1_i32),
+        for (squad, active, opposition_squad, opposition, direction) in [
+            (home, &home_active, away, &away_active, 1_i32),
+            (away, &away_active, home, &home_active, -1_i32),
         ] {
             for (index, player) in active.iter().enumerate() {
                 let current = *positions
@@ -506,7 +506,7 @@ pub fn simulate_player_match(
                                 sequence: spatial_events.len() as u16,
                                 minute,
                                 kind: SpatialEventKind::Tackle,
-                                team_id: squad.team_id,
+                                team_id: opposition_squad.team_id,
                                 player_id: defender.id,
                                 related_player_id: Some(carrier.id),
                                 from: point,
@@ -811,6 +811,60 @@ mod tests {
             assert!(event.related_player_id != event.player_id);
         }
     }
+    #[test]
+    fn spatial_tackles_are_owned_by_the_defending_team() {
+        let (home, away) = (squad(0), squad(1000));
+        let result = simulate_player_match(
+            42,
+            Uuid::from_u128(9000),
+            &home,
+            &away,
+            MatchRules::default(),
+            &[],
+            &[],
+        )
+        .unwrap();
+
+        let tackles: Vec<_> = result
+            .spatial_events
+            .iter()
+            .filter(|event| event.kind == SpatialEventKind::Tackle)
+            .collect();
+        assert!(
+            !tackles.is_empty(),
+            "fixed seed must exercise an interception"
+        );
+
+        for event in tackles {
+            let defender_is_home = home
+                .starting
+                .starters
+                .iter()
+                .chain(home.bench.iter())
+                .any(|player| player.id == event.player_id);
+            let carrier_is_home = event.related_player_id.is_some_and(|id| {
+                home.starting
+                    .starters
+                    .iter()
+                    .chain(home.bench.iter())
+                    .any(|player| player.id == id)
+            });
+            assert_ne!(
+                defender_is_home, carrier_is_home,
+                "tackler and dispossessed carrier must belong to opposing teams"
+            );
+            assert_eq!(
+                event.team_id,
+                if defender_is_home {
+                    home.team_id
+                } else {
+                    away.team_id
+                },
+                "tackle must be attributed to the defending team",
+            );
+        }
+    }
+
     #[test]
     fn legal_substitution_uses_bench_player_and_records_both_ids() {
         let (home, away) = (squad(0), squad(1000));
