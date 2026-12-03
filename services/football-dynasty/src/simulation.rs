@@ -973,7 +973,8 @@ pub async fn get_fixture(
     .bind(fixture_id)
     .fetch_all(&mut *tx)
     .await?;
-    let spatial_events = crate::fd_query_as!(SpatialEventView,
+    let spatial_events = crate::fd_query_as!(
+        SpatialEventView,
         "SELECT e.sequence,e.minute,e.event_type,e.team_id,t.name AS team_name,
                 e.player_id,p.full_name AS player_name,
                 e.related_player_id,r.full_name AS related_player_name,
@@ -982,8 +983,12 @@ pub async fn get_fixture(
          LEFT JOIN fd.teams t ON t.campaign_id=e.campaign_id AND t.id=e.team_id
          LEFT JOIN fd.players p ON p.campaign_id=e.campaign_id AND p.id=e.player_id
          LEFT JOIN fd.players r ON r.campaign_id=e.campaign_id AND r.id=e.related_player_id
-         WHERE e.campaign_id=$1 AND e.fixture_id=$2 ORDER BY e.sequence")
-        .bind(campaign_id).bind(fixture_id).fetch_all(&mut *tx).await?;
+         WHERE e.campaign_id=$1 AND e.fixture_id=$2 ORDER BY e.sequence"
+    )
+    .bind(campaign_id)
+    .bind(fixture_id)
+    .fetch_all(&mut *tx)
+    .await?;
     let heatmaps = crate::fd_query_as!(
         PlayerHeatmapView,
         "SELECT h.team_id,t.name AS team_name,h.player_id,p.full_name AS player_name,h.bins,h.samples
