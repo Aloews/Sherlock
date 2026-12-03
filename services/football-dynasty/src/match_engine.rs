@@ -446,9 +446,9 @@ pub fn simulate_player_match(
         }
 
         // Deterministic event-backed movement and possession actions.
-        for (squad, active, opposition, direction) in [
-            (home, &home_active, &away_active, 1_i32),
-            (away, &away_active, &home_active, -1_i32),
+        for (squad, active, opposition_squad, opposition, direction) in [
+            (home, &home_active, away, &away_active, 1_i32),
+            (away, &away_active, home, &home_active, -1_i32),
         ] {
             for (index, player) in active.iter().enumerate() {
                 let current = *positions
@@ -506,7 +506,7 @@ pub fn simulate_player_match(
                                 sequence: spatial_events.len() as u16,
                                 minute,
                                 kind: SpatialEventKind::Tackle,
-                                team_id: squad.team_id,
+                                team_id: opposition_squad.team_id,
                                 player_id: defender.id,
                                 related_player_id: Some(carrier.id),
                                 from: point,
