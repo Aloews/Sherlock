@@ -822,26 +822,44 @@ mod tests {
             MatchRules::default(),
             &[],
             &[],
-        ).unwrap();
+        )
+        .unwrap();
 
-        let tackles: Vec<_> = result.spatial_events.iter()
+        let tackles: Vec<_> = result
+            .spatial_events
+            .iter()
             .filter(|event| event.kind == SpatialEventKind::Tackle)
             .collect();
-        assert!(!tackles.is_empty(), "fixed seed must exercise an interception");
+        assert!(
+            !tackles.is_empty(),
+            "fixed seed must exercise an interception"
+        );
 
         for event in tackles {
-            let defender_is_home = home.starting.starters.iter()
+            let defender_is_home = home
+                .starting
+                .starters
+                .iter()
                 .chain(home.bench.iter())
                 .any(|player| player.id == event.player_id);
-            let carrier_is_home = event.related_player_id.is_some_and(|id|
-                home.starting.starters.iter().chain(home.bench.iter())
+            let carrier_is_home = event.related_player_id.is_some_and(|id| {
+                home.starting
+                    .starters
+                    .iter()
+                    .chain(home.bench.iter())
                     .any(|player| player.id == id)
+            });
+            assert_ne!(
+                defender_is_home, carrier_is_home,
+                "tackler and dispossessed carrier must belong to opposing teams"
             );
-            assert_ne!(defender_is_home, carrier_is_home,
-                "tackler and dispossessed carrier must belong to opposing teams");
             assert_eq!(
                 event.team_id,
-                if defender_is_home { home.team_id } else { away.team_id },
+                if defender_is_home {
+                    home.team_id
+                } else {
+                    away.team_id
+                },
                 "tackle must be attributed to the defending team",
             );
         }
