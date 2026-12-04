@@ -1105,3 +1105,5 @@ h1, h2, p { margin-top: 0; }
   .news-refresh { width: 100%; }
   .news-cards { grid-template-columns: 1fr; }
 }
+
+.news-card-language { color: #8fa7b4; font-size: 9px; text-transform: uppercase; letter-spacing: .06em; }

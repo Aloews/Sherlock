@@ -5,7 +5,7 @@
 //! Sherlock fact. The endpoint contains editorial headlines only; private
 //! player, campaign, and account data remains behind Telegram authentication.
 
-use axum::{Json, routing::get};
+use axum::Json;
 use chrono::{DateTime, Utc};
 use reqwest::{Client, header::ACCEPT};
 use rss::Channel;

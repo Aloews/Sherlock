@@ -216,35 +216,35 @@ fn FantasyPage() -> impl IntoView {
 
 #[cfg(target_arch = "wasm32")]
 fn start_news_fetch(
-    set_feed: WriteSignal<Option<dynasty_cloud::NewsFeedResponse>>,
-    set_error: WriteSignal<Option<String>>,
-    set_loading: WriteSignal<bool>,
+    _set_feed: WriteSignal<Option<dynasty_cloud::NewsFeedResponse>>,
+    _set_error: WriteSignal<Option<String>>,
+    _set_loading: WriteSignal<bool>,
 ) {
-    set_loading.set(true);
-    set_error.set(None);
+    _set_loading.set(true);
+    _set_error.set(None);
     wasm_bindgen_futures::spawn_local(async move {
         match dynasty_cloud::fetch_public_news().await {
             Ok(feed) => {
-                set_feed.set(Some(feed));
-                set_error.set(None);
+                _set_feed.set(Some(feed));
+                _set_error.set(None);
             }
-            Err(error) => set_error.set(Some(error)),
+            Err(error) => _set_error.set(Some(error)),
         }
-        set_loading.set(false);
+        _set_loading.set(false);
     });
 }
 
 #[component]
 fn NewsPage() -> impl IntoView {
-    let (feed, set_feed) = signal::<Option<dynasty_cloud::NewsFeedResponse>>(None);
-    let (error, set_error) = signal::<Option<String>>(None);
-    let (loading, set_loading) = signal(false);
+    let (feed, _set_feed) = signal::<Option<dynasty_cloud::NewsFeedResponse>>(None);
+    let (error, _set_error) = signal::<Option<String>>(None);
+    let (loading, _set_loading) = signal(false);
 
     let refresh_news = move |_| {
         // The Railway API may be asleep on the free tier. Fetch only after the
         // reader explicitly asks, rather than waking the service on app load.
         #[cfg(target_arch = "wasm32")]
-        start_news_fetch(set_feed, set_error, set_loading);
+        start_news_fetch(_set_feed, _set_error, _set_loading);
     };
 
     view! {
@@ -295,6 +295,7 @@ fn NewsPage() -> impl IntoView {
                         <a class="news-card" href=item.url target="_blank" rel="noopener noreferrer">
                             <div class="news-card-meta">
                                 <span class="news-card-source">{item.source}</span>
+                                <span class="news-card-language">{item.lang}</span>
                                 <span>{published}</span>
                             </div>
                             <h2>{item.title}</h2>
