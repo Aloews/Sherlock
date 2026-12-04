@@ -33,6 +33,7 @@ pub mod http;
 pub mod living_world;
 pub mod match_engine;
 pub mod match_intelligence;
+pub mod news;
 pub mod player_lifecycle;
 pub mod simulation;
 pub mod spatial;

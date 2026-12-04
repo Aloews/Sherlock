@@ -214,9 +214,131 @@ fn FantasyPage() -> impl IntoView {
     view! { <FeatureUnavailablePage title="Фэнтези" status="Составы и подсчёт очков не подключены" detail="Для фэнтези необходимы подтверждённые заявки, события матчей, правила начисления очков и история пересчётов."/> }
 }
 
+#[cfg(target_arch = "wasm32")]
+fn start_news_fetch(
+    set_feed: WriteSignal<Option<dynasty_cloud::NewsFeedResponse>>,
+    set_error: WriteSignal<Option<String>>,
+    set_loading: WriteSignal<bool>,
+) {
+    set_loading.set(true);
+    set_error.set(None);
+    wasm_bindgen_futures::spawn_local(async move {
+        match dynasty_cloud::fetch_public_news().await {
+            Ok(feed) => {
+                set_feed.set(Some(feed));
+                set_error.set(None);
+            }
+            Err(error) => set_error.set(Some(error)),
+        }
+        set_loading.set(false);
+    });
+}
+
 #[component]
 fn NewsPage() -> impl IntoView {
-    view! { <FeatureUnavailablePage title="Новости" status="Редакционные источники не подключены" detail="Новостная лента, дайджест и видео появятся после подключения источников, дат публикации и атрибуции материалов."/> }
+    let (feed, set_feed) = signal::<Option<dynasty_cloud::NewsFeedResponse>>(None);
+    let (error, set_error) = signal::<Option<String>>(None);
+    let (loading, set_loading) = signal(false);
+
+    let refresh_news = move |_| {
+        // The Railway API may be asleep on the free tier. Fetch only after the
+        // reader explicitly asks, rather than waking the service on app load.
+        #[cfg(target_arch = "wasm32")]
+        start_news_fetch(set_feed, set_error, set_loading);
+    };
+
+    view! {
+        <section class="feature-page news-page">
+            <div class="eyebrow"><span class="eyebrow-dot"></span>"SHERLOCK / FOOTBALL"</div>
+            <div class="news-heading">
+                <div>
+                    <h1>"Новости"</h1>
+                    <p class="feature-detail">"Футбол — из редакционных RSS-источников. Каждая заметка ведёт на оригинальную публикацию."</p>
+                </div>
+                <button class="news-refresh" on:click=refresh_news disabled=move || loading.get()>
+                    {move || if loading.get() { "Загружаем…" } else if feed.get().is_some() { "Обновить" } else { "Загрузить новости" }}
+                </button>
+            </div>
+
+            <div class="news-feedback" role="status">
+                {move || {
+                    if loading.get() {
+                        view! { <p>"Получаем материалы из источников. Первый запрос может разбудить спящий API."</p> }.into_any()
+                    } else if let Some(message) = error.get() {
+                        view! { <p class="news-error">{message}</p> }.into_any()
+                    } else if feed.get().is_none() {
+                        view! { <p>"Лента загружается по запросу, чтобы не будить сервер без необходимости."</p> }.into_any()
+                    } else {
+                        ().into_any()
+                    }
+                }}
+            </div>
+
+            {move || feed.get().map(|data| {
+                let item_count = data.items.len();
+                let available_sources = data.sources.iter().filter(|source| source.available).count();
+                let source_count = data.sources.len();
+                let freshness = if data.stale {
+                    format!("Последний успешный кэш · {}", data.refreshed_at)
+                } else {
+                    format!("Обновлено {} · {} материалов", data.refreshed_at, item_count)
+                };
+                let empty_message = if available_sources == 0 {
+                    "Все новостные источники временно недоступны."
+                } else {
+                    "Источники ответили, новых материалов в их лентах сейчас нет."
+                };
+                let cards = data.items.into_iter().map(|item| {
+                    let published = item.published_at.unwrap_or_else(|| "Дата не указана".to_string());
+                    let summary = item.summary.unwrap_or_default();
+                    view! {
+                        <a class="news-card" href=item.url target="_blank" rel="noopener noreferrer">
+                            <div class="news-card-meta">
+                                <span class="news-card-source">{item.source}</span>
+                                <span>{published}</span>
+                            </div>
+                            <h2>{item.title}</h2>
+                            <p>{summary}</p>
+                            <span class="news-card-open">"Открыть оригинал ↗"</span>
+                        </a>
+                    }
+                }).collect_view();
+                let sources = data.sources.into_iter().map(|source| {
+                    let label = if source.available {
+                        format!("{} · {}", source.name, source.item_count)
+                    } else {
+                        format!("{} · нет ответа", source.name)
+                    };
+                    let class_name = if source.available {
+                        "news-source-pill"
+                    } else {
+                        "news-source-pill news-source-pill-offline"
+                    };
+                    view! { <span class=class_name title=source.lang>{label}</span> }
+                }).collect_view();
+
+                view! {
+                    <div class="news-results">
+                        <p class="news-updated">{freshness}</p>
+                        {if data.stale {
+                            view! { <p class="news-stale">"Часть источников сейчас недоступна; показан последний успешный результат."</p> }.into_any()
+                        } else {
+                            ().into_any()
+                        }}
+                        <div class="news-source-list">
+                            <span class="news-source-summary">{format!("Источники: {}/{}", available_sources, source_count)}</span>
+                            {sources}
+                        </div>
+                        {if item_count == 0 {
+                            view! { <p class="news-empty">{empty_message}</p> }.into_any()
+                        } else {
+                            view! { <div class="news-cards">{cards}</div> }.into_any()
+                        }}
+                    </div>
+                }
+            })}
+        </section>
+    }
 }
 
 #[component]

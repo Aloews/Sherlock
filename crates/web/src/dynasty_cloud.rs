@@ -101,6 +101,33 @@ struct FixtureMatchView {
     heatmaps: Vec<PlayerHeatmapView>,
 }
 
+
+#[derive(Clone, Debug, Deserialize)]
+pub(super) struct NewsFeedItem {
+    pub title: String,
+    pub url: String,
+    pub source: String,
+    pub lang: String,
+    pub published_at: Option<String>,
+    pub summary: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(super) struct NewsSourceStatus {
+    pub name: String,
+    pub lang: String,
+    pub available: bool,
+    pub item_count: usize,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(super) struct NewsFeedResponse {
+    pub items: Vec<NewsFeedItem>,
+    pub sources: Vec<NewsSourceStatus>,
+    pub refreshed_at: String,
+    pub stale: bool,
+}
+
 const DEFAULT_API_URL: &str = "https://football-dynasty-api-production.up.railway.app";
 
 #[cfg(target_arch = "wasm32")]
@@ -153,6 +180,47 @@ fn api_base() -> Option<String> {
         return Some(saved);
     }
     compiled_api_base()
+}
+
+
+#[cfg(target_arch = "wasm32")]
+pub(super) async fn fetch_public_news() -> Result<NewsFeedResponse, String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, Response};
+
+    let base = api_base()
+        .or_else(|| normalize_api_base(DEFAULT_API_URL))
+        .ok_or_else(|| "Адрес новостного API не настроен".to_string())?;
+    let options = RequestInit::new();
+    options.set_method("GET");
+    let request = Request::new_with_str_and_init(
+        &format!("{base}/api/v1/news"),
+        &options,
+    )
+    .map_err(js_error)?;
+    request
+        .headers()
+        .set("accept", "application/json")
+        .map_err(js_error)?;
+
+    let window = web_sys::window().ok_or_else(|| "Окно браузера недоступно".to_string())?;
+    let response_value = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(js_error)?;
+    let response: Response = response_value.dyn_into().map_err(js_error)?;
+    let body = JsFuture::from(response.text().map_err(js_error)?)
+        .await
+        .map_err(js_error)?
+        .as_string()
+        .unwrap_or_default();
+
+    if !response.ok() {
+        return Err(format!("Новости: API HTTP {}: {}", response.status(), body));
+    }
+
+    serde_json::from_str(&body)
+        .map_err(|_| "Сервер новостей вернул некорректный ответ".to_string())
 }
 
 #[cfg(target_arch = "wasm32")]

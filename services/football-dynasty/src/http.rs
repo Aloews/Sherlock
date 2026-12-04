@@ -7,7 +7,7 @@ use axum::{
 use serde_json::json;
 use tower_http::cors::CorsLayer;
 
-use crate::{api, auth, simulation, state::AppState};
+use crate::{api, auth, news, simulation, state::AppState};
 
 pub fn router(state: AppState, allowed_origin: HeaderValue) -> Router {
     let protected =
@@ -30,6 +30,8 @@ pub fn router(state: AppState, allowed_origin: HeaderValue) -> Router {
     Router::new()
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
+        // Public editorial headlines only; no player, account, or campaign data.
+        .route("/api/v1/news", get(news::list))
         .merge(protected)
         .with_state(state)
         .layer(cors)
