@@ -1,4 +1,5 @@
 use leptos::prelude::*;
+use crate::dynasty_cloud::DynastyCloudPanel;
 use sherlock_dynasty_core::{Campaign, Formation, Position, TrainingFocus};
 
 #[cfg(target_arch = "wasm32")]
@@ -37,14 +38,39 @@ fn save_campaign(_campaign: &Campaign) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_arch = "wasm32")]
+fn delete_campaign() -> Result<(), String> {
+    web_sys::window()
+        .and_then(|window| window.local_storage().ok().flatten())
+        .ok_or_else(|| "Хранилище браузера недоступно".to_string())?
+        .remove_item(SAVE_KEY)
+        .map_err(|_| "Браузер не удалил локальное сохранение".to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn delete_campaign() -> Result<(), String> {
+    Ok(())
+}
+
+fn persist_then_commit<T>(
+    value: T,
+    persist: impl FnOnce(&T) -> Result<(), String>,
+    commit: impl FnOnce(T),
+) -> Result<(), String> {
+    persist(&value)?;
+    commit(value);
+    Ok(())
+}
+
 fn save_and_set(
     campaign: Campaign,
     set_campaign: WriteSignal<Option<Campaign>>,
     set_notice: WriteSignal<Option<String>>,
 ) -> Result<(), String> {
-    let persistence_result = save_campaign(&campaign);
-    set_campaign.set(Some(campaign));
-    match persistence_result {
+    let result = persist_then_commit(campaign, save_campaign, |saved| {
+        set_campaign.set(Some(saved));
+    });
+    match result {
         Ok(()) => {
             set_notice.set(None);
             Ok(())
@@ -160,15 +186,12 @@ pub fn DynastyApp() -> impl IntoView {
         }
     };
 
-    let reset_campaign = move |_| {
-        #[cfg(target_arch = "wasm32")]
-        if let Some(storage) =
-            web_sys::window().and_then(|window| window.local_storage().ok().flatten())
-        {
-            let _ = storage.remove_item(SAVE_KEY);
+    let reset_campaign = move |_| match delete_campaign() {
+        Ok(()) => {
+            set_campaign.set(None);
+            set_notice.set(Some("Локальное сохранение удалено.".into()));
         }
-        set_campaign.set(None);
-        set_notice.set(Some("Локальное сохранение удалено.".into()));
+        Err(error) => set_notice.set(Some(error)),
     };
 
     view! {
@@ -186,6 +209,8 @@ pub fn DynastyApp() -> impl IntoView {
                     </div>
                 })}
             </div>
+
+            <DynastyCloudPanel/>
 
             {move || notice.get().map(|message| view! {
                 <div class="dynasty-notice" role="status">
@@ -597,5 +622,38 @@ pub fn DynastyApp() -> impl IntoView {
                 <button type="button" on:click=reset_campaign>"Удалить карьеру"</button>
             </div>
         </div>
+    }
+}
+
+
+#[cfg(test)]
+mod persistence_tests {
+    use super::persist_then_commit;
+    use std::cell::Cell;
+
+    #[test]
+    fn failed_persistence_does_not_commit_new_state() {
+        let committed = Cell::new(false);
+        let result = persist_then_commit(
+            42,
+            |_| Err("storage unavailable".to_string()),
+            |_| committed.set(true),
+        );
+
+        assert_eq!(result, Err("storage unavailable".to_string()));
+        assert!(!committed.get());
+    }
+
+    #[test]
+    fn successful_persistence_commits_state_once() {
+        let committed = Cell::new(None);
+        let result = persist_then_commit(
+            42,
+            |_| Ok(()),
+            |value| committed.set(Some(value)),
+        );
+
+        assert_eq!(result, Ok(()));
+        assert_eq!(committed.get(), Some(42));
     }
 }
