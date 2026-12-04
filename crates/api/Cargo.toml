@@ -9,6 +9,7 @@ rust-version.workspace = true
 axum.workspace = true
 chrono.workspace = true
 sha2.workspace = true
+sherlock-world-core = { path = "../world-core" }
 sqlx.workspace = true
 uuid.workspace = true
 serde.workspace = true

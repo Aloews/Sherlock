@@ -8,8 +8,8 @@ use axum::{
     routing::get,
 };
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row, postgres::PgPoolOptions};
-use std::{env, sync::Arc};
+use sqlx::{PgPool, postgres::PgPoolOptions};
+use std::sync::Arc;
 use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
