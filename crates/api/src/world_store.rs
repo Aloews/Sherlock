@@ -227,7 +227,7 @@ pub async fn create_world(
     .execute(&mut *tx)
     .await?;
 
-    append_events(&mut *tx, id, actor_id, idempotency_key, 0, &world).await?;
+    append_events(&mut tx, id, actor_id, idempotency_key, 0, &world).await?;
 
     sqlx::query(
         "INSERT INTO sherlock_world.create_receipts (actor_id, idempotency_key, request_hash, world_id, response) VALUES ($1,$2,$3,$4,$5)",
@@ -409,7 +409,7 @@ pub async fn execute_command(
         .ok_or_else(|| StoreError::Invalid("World state version overflow.".into()))?;
     let previous_sequence: i64 = row.try_get("event_sequence")?;
     let event_sequence = append_events(
-        &mut *tx,
+        &mut tx,
         id,
         actor_id,
         idempotency_key,
