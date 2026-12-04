@@ -1107,3 +1107,78 @@ h1, h2, p { margin-top: 0; }
 }
 
 .news-card-language { color: #8fa7b4; font-size: 9px; text-transform: uppercase; letter-spacing: .06em; }
+
+
+.dynasty-cloud-squad {
+    display: grid;
+    gap: 14px;
+    margin-top: 16px;
+    padding: 16px;
+    border: 1px solid rgba(112, 154, 174, 0.18);
+    border-radius: 14px;
+    background: rgba(3, 12, 19, 0.24);
+}
+.dynasty-cloud-squad-controls { display: grid; gap: 12px; }
+.dynasty-cloud-next-match {
+    display: grid;
+    gap: 5px;
+    padding: 12px;
+    border: 1px solid rgba(112, 154, 174, 0.16);
+    border-radius: 10px;
+}
+.dynasty-cloud-next-match span { color: #8fa7b4; font-size: 9px; font-weight: 800; letter-spacing: .08em; }
+.dynasty-cloud-next-match strong { color: #e6f0ed; font-size: 12px; }
+.dynasty-cloud-lineup-controls,
+.dynasty-cloud-training-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 10px;
+}
+.dynasty-cloud-lineup-controls button,
+.dynasty-cloud-training-controls button {
+    min-height: 40px;
+    padding: 10px 13px;
+    border: 1px solid rgba(145, 190, 160, .32);
+    border-radius: 9px;
+    background: rgba(99, 164, 119, .13);
+    color: #dcebe1;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 800;
+}
+.dynasty-cloud-lineup-controls button:disabled,
+.dynasty-cloud-training-controls button:disabled { opacity: .5; cursor: not-allowed; }
+.dynasty-cloud-counts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: #a7c7b1; font-size: 11px; }
+.dynasty-cloud-training-controls input[type="range"] { width: 100%; accent-color: #9bc7a6; }
+.dynasty-cloud-player-list { display: grid; gap: 8px; }
+.dynasty-cloud-player {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid rgba(112, 154, 174, .16);
+    border-radius: 10px;
+    background: rgba(255,255,255,.025);
+}
+.dynasty-cloud-player-main { display: grid; gap: 4px; min-width: 0; }
+.dynasty-cloud-player-main strong { color: #e7f0eb; font-size: 12px; }
+.dynasty-cloud-player-main small { color: #91a8b5; font-size: 10px; line-height: 1.4; }
+.dynasty-cloud-player-actions { display: grid; flex: 0 0 auto; justify-items: end; gap: 7px; }
+.dynasty-cloud-player-actions span { color: #9bc7a6; font-size: 9px; font-weight: 800; letter-spacing: .06em; }
+.dynasty-cloud-player-actions button {
+    padding: 7px 9px;
+    border: 1px solid rgba(112, 154, 174, .22);
+    border-radius: 8px;
+    background: rgba(255,255,255,.045);
+    color: #dce8ed;
+    font: inherit;
+    font-size: 10px;
+}
+@media (max-width: 680px) {
+    .dynasty-cloud-lineup-controls,
+    .dynasty-cloud-training-controls { grid-template-columns: 1fr; }
+    .dynasty-cloud-player { align-items: flex-start; flex-direction: column; }
+    .dynasty-cloud-player-actions { width: 100%; grid-template-columns: 1fr 1fr; align-items: center; }
+}

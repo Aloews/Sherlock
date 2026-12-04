@@ -131,6 +131,176 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     .await;
     assert_eq!(status, StatusCode::CREATED);
     let campaign_id = created["id"].as_str().expect("campaign id");
+
+    let (squad_status, squad) = call(
+        app.clone(),
+        "GET",
+        &format!("/api/v1/campaigns/{campaign_id}/squad"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(squad_status, StatusCode::OK, "the owner must be able to read the persisted squad");
+    let squad_players = squad["players"].as_array().expect("campaign players");
+    assert!(squad_players.len() >= 18, "the controlled club should have a real squad");
+
+    let mut starter_ids = Vec::<String>::new();
+    for (position, required) in [
+        ("goalkeeper", 1_usize),
+        ("defender", 4_usize),
+        ("midfielder", 3_usize),
+        ("forward", 3_usize),
+    ] {
+        let selected = squad_players
+            .iter()
+            .filter(|player| {
+                player["position"].as_str() == Some(position)
+                    && player["injured_until"].is_null()
+                    && player["suspended_until"].is_null()
+            })
+            .take(required)
+            .map(|player| player["id"].as_str().expect("player id").to_string())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            selected.len(),
+            required,
+            "the controlled squad must have enough available {position}s for 4-3-3"
+        );
+        starter_ids.extend(selected);
+    }
+    let substitute_ids = squad_players
+        .iter()
+        .filter(|player| {
+            let Some(id) = player["id"].as_str() else {
+                return false;
+            };
+            !starter_ids.iter().any(|selected| selected == id)
+                && player["injured_until"].is_null()
+                && player["suspended_until"].is_null()
+        })
+        .take(7)
+        .map(|player| player["id"].as_str().expect("substitute id").to_string())
+        .collect::<Vec<_>>();
+    let next_fixture_id = squad["next_fixture_id"]
+        .as_str()
+        .expect("next scheduled fixture id");
+    let lineup_body = json!({
+        "formation":"4-3-3",
+        "starter_ids":starter_ids,
+        "substitute_ids":substitute_ids
+    });
+    let (lineup_status, lineup_saved) = call(
+        app.clone(),
+        "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{next_fixture_id}/lineup"),
+        Some("lineup-save-0001"),
+        Some(lineup_body.clone()),
+    )
+    .await;
+    assert_eq!(lineup_status, StatusCode::OK, "valid lineup must commit transactionally: {lineup_saved}");
+    assert_eq!(lineup_saved["starters_saved"], 11);
+    let (lineup_replay_status, lineup_replay) = call(
+        app.clone(),
+        "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{next_fixture_id}/lineup"),
+        Some("lineup-save-0001"),
+        Some(lineup_body.clone()),
+    )
+    .await;
+    assert_eq!(lineup_replay_status, StatusCode::OK);
+    assert_eq!(lineup_replay, lineup_saved, "a repeated lineup command must replay its stored receipt");
+
+    let mut expected_starters = lineup_body["starter_ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|value| value.as_str().unwrap().to_string())
+        .collect::<Vec<_>>();
+    expected_starters.sort();
+    let mut expected_substitutes = lineup_body["substitute_ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|value| value.as_str().unwrap().to_string())
+        .collect::<Vec<_>>();
+    expected_substitutes.sort();
+    let (saved_squad_status, saved_squad) = call(
+        app.clone(),
+        "GET",
+        &format!("/api/v1/campaigns/{campaign_id}/squad"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(saved_squad_status, StatusCode::OK);
+    assert_eq!(saved_squad["formation"], "4-3-3");
+    let mut actual_starters = saved_squad["starter_ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|value| value.as_str().unwrap().to_string())
+        .collect::<Vec<_>>();
+    actual_starters.sort();
+    let mut actual_substitutes = saved_squad["substitute_ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|value| value.as_str().unwrap().to_string())
+        .collect::<Vec<_>>();
+    actual_substitutes.sort();
+    assert_eq!(actual_starters, expected_starters, "the saved starting XI must reload from PostgreSQL");
+    assert_eq!(actual_substitutes, expected_substitutes, "the saved bench must reload from PostgreSQL");
+
+    let training_player_id = squad_players
+        .iter()
+        .find(|player| player["position"].as_str() != Some("goalkeeper"))
+        .and_then(|player| player["id"].as_str())
+        .expect("an outfield player for training")
+        .to_string();
+    let training_body = json!({
+        "player_ids":[training_player_id],
+        "focus":"balanced",
+        "intensity":80
+    });
+    let (training_status, training_saved) = call(
+        app.clone(),
+        "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/training"),
+        Some("training-plan-0001"),
+        Some(training_body.clone()),
+    )
+    .await;
+    assert_eq!(training_status, StatusCode::OK, "a valid training plan must commit: {training_saved}");
+    assert_eq!(training_saved["assigned_players"], 1);
+    let (training_replay_status, training_replay) = call(
+        app.clone(),
+        "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/training"),
+        Some("training-plan-0001"),
+        Some(training_body),
+    )
+    .await;
+    assert_eq!(training_replay_status, StatusCode::OK);
+    assert_eq!(training_replay, training_saved, "a repeated training command must replay its receipt");
+
+    let (trained_squad_status, trained_squad) = call(
+        app.clone(),
+        "GET",
+        &format!("/api/v1/campaigns/{campaign_id}/squad"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(trained_squad_status, StatusCode::OK);
+    let trained_player = trained_squad["players"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|player| player["id"] == training_player_id)
+        .expect("assigned player in the reloaded squad");
+    assert_eq!(trained_player["training_focus"], "balanced");
+    assert_eq!(trained_player["training_intensity"], 80);
+
     let (replay_status, replayed) = call(
         app.clone(),
         "POST",
@@ -164,6 +334,18 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     assert_eq!(one_day_status, StatusCode::OK);
     assert_eq!(one_day["current_date"], "2026-01-02");
     assert_eq!(one_day["generated_events"], 0);
+    let training_log_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM fd.player_training_log WHERE campaign_id=$1 AND player_id=$2 AND game_date=DATE '2026-01-02'",
+    )
+    .bind(uuid::Uuid::parse_str(campaign_id).expect("campaign UUID"))
+    .bind(uuid::Uuid::parse_str(&training_player_id).expect("training player UUID"))
+    .fetch_one(&pool)
+    .await
+    .expect("daily training log");
+    assert_eq!(
+        training_log_count, 1,
+        "one game day must create exactly one persisted training outcome"
+    );
 
     // A world incident is separate from the legacy calendar inbox. Exercise
     // the authenticated API, persist the player's choice, then verify that

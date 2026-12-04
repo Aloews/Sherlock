@@ -23,6 +23,42 @@ struct CampaignDetail {
 }
 
 #[derive(Clone, Debug, Deserialize)]
+struct CampaignSquadPlayer {
+    id: String,
+    full_name: String,
+    position: String,
+    shirt_number: i16,
+    age: i16,
+    pace: i16,
+    shooting: i16,
+    passing: i16,
+    defending: i16,
+    physical: i16,
+    goalkeeping: i16,
+    stamina: i16,
+    morale: i16,
+    fatigue: i16,
+    potential: i16,
+    market_value_minor: i64,
+    wage_minor: i64,
+    contract_until: Option<String>,
+    injured_until: Option<String>,
+    suspended_until: Option<String>,
+    training_focus: Option<String>,
+    training_intensity: Option<i16>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct CampaignSquadView {
+    team_name: String,
+    formation: String,
+    next_fixture_id: Option<String>,
+    starter_ids: Vec<String>,
+    substitute_ids: Vec<String>,
+    players: Vec<CampaignSquadPlayer>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
 struct WorldEventSummary {
     id: String,
     event_type: String,
@@ -451,6 +487,10 @@ fn execute_succession(
                     campaign_id.clone(),
                     set_season,
                     set_match_report,
+                    set_squad,
+                    set_starter_ids,
+                    set_substitute_ids,
+                    set_lineup_formation,
                     set_notice,
                 );
                 set_eligible_heirs.set(Vec::new());
@@ -525,6 +565,10 @@ fn reload_cloud_campaigns(
     set_eligible_heirs: WriteSignal<Vec<EligibleHeir>>,
     set_season: WriteSignal<Option<SeasonView>>,
     set_match_report: WriteSignal<Option<FixtureMatchView>>,
+    set_squad: WriteSignal<Option<CampaignSquadView>>,
+    set_starter_ids: WriteSignal<Vec<String>>,
+    set_substitute_ids: WriteSignal<Vec<String>>,
+    set_lineup_formation: WriteSignal<String>,
     set_notice: WriteSignal<Option<String>>,
 ) {
     wasm_bindgen_futures::spawn_local(async move {
@@ -578,9 +622,18 @@ fn reload_cloud_campaigns(
                     }
                     refresh_season(
                         init_data.clone(),
-                        campaign_id,
+                        campaign_id.clone(),
                         set_season,
                         set_match_report,
+                        set_notice,
+                    );
+                    refresh_squad(
+                        init_data,
+                        campaign_id,
+                        set_squad,
+                        set_starter_ids,
+                        set_substitute_ids,
+                        set_lineup_formation,
                         set_notice,
                     );
                 } else {
@@ -590,12 +643,52 @@ fn reload_cloud_campaigns(
                     set_eligible_heirs.set(Vec::new());
                     set_season.set(None);
                     set_match_report.set(None);
+                    set_squad.set(None);
+                    set_starter_ids.set(Vec::new());
+                    set_substitute_ids.set(Vec::new());
+                    set_lineup_formation.set("4-3-3".to_string());
                     load_error = Some("На сервере пока нет кампаний.".to_string());
                 }
                 set_campaigns.set(items);
                 set_notice.set(load_error);
             }
             Err(error) => set_notice.set(Some(error)),
+        }
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn refresh_squad(
+    init_data: String,
+    campaign_id: String,
+    set_squad: WriteSignal<Option<CampaignSquadView>>,
+    set_starter_ids: WriteSignal<Vec<String>>,
+    set_substitute_ids: WriteSignal<Vec<String>>,
+    set_lineup_formation: WriteSignal<String>,
+    set_notice: WriteSignal<Option<String>>,
+) {
+    wasm_bindgen_futures::spawn_local(async move {
+        match api_request::<CampaignSquadView>(
+            &init_data,
+            "GET",
+            &format!("/api/v1/campaigns/{campaign_id}/squad"),
+            None,
+            None,
+        )
+        .await
+        {
+            Ok(data) => {
+                set_starter_ids.set(data.starter_ids.clone());
+                set_substitute_ids.set(data.substitute_ids.clone());
+                set_lineup_formation.set(data.formation.clone());
+                set_squad.set(Some(data));
+            }
+            Err(error) => {
+                set_squad.set(None);
+                set_starter_ids.set(Vec::new());
+                set_substitute_ids.set(Vec::new());
+                set_notice.set(Some(error));
+            }
         }
     });
 }
@@ -609,6 +702,15 @@ pub fn DynastyCloudPanel() -> impl IntoView {
     let (eligible_heirs, set_eligible_heirs) = signal(Vec::<EligibleHeir>::new());
     let (season, set_season) = signal(None::<SeasonView>);
     let (match_report, set_match_report) = signal(None::<FixtureMatchView>);
+    let (squad, set_squad) = signal(None::<CampaignSquadView>);
+    let (starter_ids, set_starter_ids) = signal(Vec::<String>::new());
+    let (substitute_ids, set_substitute_ids) = signal(Vec::<String>::new());
+    let (lineup_formation, set_lineup_formation) = signal("4-3-3".to_string());
+    let (training_target, set_training_target) = signal("team".to_string());
+    let (training_focus, set_training_focus) = signal("balanced".to_string());
+    let (training_intensity, set_training_intensity) = signal("60".to_string());
+    let (lineup_saving, set_lineup_saving) = signal(false);
+    let (training_saving, set_training_saving) = signal(false);
     let (selected_id, set_selected_id) = signal(String::new());
     let (selected_detail, set_selected_detail) = signal(None::<CampaignDetail>);
     let (notice, set_notice) = signal::<Option<String>>(None);
@@ -622,7 +724,13 @@ pub fn DynastyCloudPanel() -> impl IntoView {
     let (heir_age, set_heir_age) = signal("18".to_string());
 
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = (set_campaigns, set_selected_detail, set_notice, set_world_events, set_eligible_heirs, set_season, set_match_report);
+    let _ = (
+        set_campaigns, set_selected_detail, set_notice, set_world_events,
+        set_eligible_heirs, set_season, set_match_report, set_squad,
+        set_starter_ids, set_substitute_ids, set_lineup_formation,
+        set_training_target, set_training_focus, set_training_intensity,
+        set_lineup_saving, set_training_saving,
+    );
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -698,6 +806,10 @@ pub fn DynastyCloudPanel() -> impl IntoView {
             set_eligible_heirs.set(Vec::new());
             set_season.set(None);
             set_match_report.set(None);
+            set_squad.set(None);
+            set_starter_ids.set(Vec::new());
+            set_substitute_ids.set(Vec::new());
+            set_lineup_formation.set("4-3-3".to_string());
             set_notice.set(Some("Подключение к серверу…".into()));
             reload_cloud_campaigns(
                 init_data,
@@ -708,6 +820,10 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                 set_eligible_heirs,
                 set_season,
                 set_match_report,
+                set_squad,
+                set_starter_ids,
+                set_substitute_ids,
+                set_lineup_formation,
                 set_notice,
             );
         }
@@ -743,11 +859,19 @@ pub fn DynastyCloudPanel() -> impl IntoView {
             set_world_events.set(Vec::new());
             set_season.set(None);
             set_match_report.set(None);
+            set_squad.set(None);
+            set_starter_ids.set(Vec::new());
+            set_substitute_ids.set(Vec::new());
+            set_lineup_formation.set("4-3-3".to_string());
             let set_campaigns = set_campaigns;
             let set_selected_id = set_selected_id;
             let set_selected_detail = set_selected_detail;
             let set_notice = set_notice;
             let set_world_events = set_world_events;
+            let set_squad = set_squad;
+            let set_starter_ids = set_starter_ids;
+            let set_substitute_ids = set_substitute_ids;
+            let set_lineup_formation = set_lineup_formation;
             wasm_bindgen_futures::spawn_local(async move {
                 match api_request::<CampaignCreated>(
                     &init_data,
@@ -782,6 +906,15 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                             created.id.clone(),
                             set_season,
                             set_match_report,
+                            set_notice,
+                        );
+                        refresh_squad(
+                            init_data.clone(),
+                            created.id.clone(),
+                            set_squad,
+                            set_starter_ids,
+                            set_substitute_ids,
+                            set_lineup_formation,
                             set_notice,
                         );
                         match api_request::<Vec<CampaignSummary>>(
@@ -869,6 +1002,16 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                 set_match_report,
                                 set_notice,
                             );
+
+                            refresh_squad(
+                                init_data.clone(),
+                                id.clone(),
+                                set_squad,
+                                set_starter_ids,
+                                set_substitute_ids,
+                                set_lineup_formation,
+                                set_notice,
+                            );
                             set_notice.set(Some("Игровой день сохранён на сервере.".into()));
                         }
                         Err(error) => set_notice.set(Some(error)),
@@ -933,6 +1076,16 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                 id.clone(),
                                 set_season,
                                 set_match_report,
+                                set_notice,
+                            );
+
+                            refresh_squad(
+                                init_data.clone(),
+                                id.clone(),
+                                set_squad,
+                                set_starter_ids,
+                                set_substitute_ids,
+                                set_lineup_formation,
                                 set_notice,
                             );
                             set_notice.set(Some("Игровое время продвинуто на 31 день.".into()));
@@ -1005,6 +1158,171 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                     Err(error) => set_notice.set(Some(error)),
                 }
             });
+        }
+    };
+
+    let save_lineup = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let Some(init_data) = auth_data.get() else {
+                set_notice.set(Some("Telegram авторизация недоступна.".into()));
+                return;
+            };
+            let campaign_id = selected_id.get();
+            let Some(squad_data) = squad.get() else {
+                set_notice.set(Some("Сначала загрузите серверный состав.".into()));
+                return;
+            };
+            let Some(fixture_id) = squad_data.next_fixture_id else {
+                set_notice.set(Some("У клуба нет следующего запланированного матча.".into()));
+                return;
+            };
+            let starters = starter_ids.get();
+            let substitutes = substitute_ids.get();
+            if starters.len() != 11 || substitutes.len() > 7 {
+                set_notice.set(Some("Для заявки выберите 11 игроков основы и не более 7 запасных.".into()));
+                return;
+            }
+            let payload = serde_json::json!({
+                "formation": lineup_formation.get(),
+                "starter_ids": starters,
+                "substitute_ids": substitutes,
+            });
+            let body = match serde_json::to_string(&payload) {
+                Ok(value) => value,
+                Err(_) => {
+                    set_notice.set(Some("Не удалось подготовить заявку на матч.".into()));
+                    return;
+                }
+            };
+            let set_notice = set_notice;
+            let set_squad = set_squad;
+            let set_starter_ids = set_starter_ids;
+            let set_substitute_ids = set_substitute_ids;
+            let set_lineup_formation = set_lineup_formation;
+            let set_lineup_saving = set_lineup_saving;
+            set_lineup_saving.set(true);
+            wasm_bindgen_futures::spawn_local(async move {
+                match api_request::<serde_json::Value>(
+                    &init_data,
+                    "POST",
+                    &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+                    Some(body),
+                    Some(idempotency_key("lineup")),
+                )
+                .await
+                {
+                    Ok(_) => {
+                        refresh_squad(
+                            init_data,
+                            campaign_id,
+                            set_squad,
+                            set_starter_ids,
+                            set_substitute_ids,
+                            set_lineup_formation,
+                            set_notice,
+                        );
+                        set_notice.set(Some("Стартовый состав и запас сохранены в PostgreSQL.".into()));
+                    }
+                    Err(error) => set_notice.set(Some(error)),
+                }
+                set_lineup_saving.set(false);
+            });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            set_notice.set(Some("Сохранение заявки доступно в браузерной сборке.".into()));
+        }
+    };
+
+    let save_training = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let Some(init_data) = auth_data.get() else {
+                set_notice.set(Some("Telegram авторизация недоступна.".into()));
+                return;
+            };
+            let Some(squad_data) = squad.get() else {
+                set_notice.set(Some("Сначала загрузите серверный состав.".into()));
+                return;
+            };
+            let focus = training_focus.get();
+            let player_ids = if training_target.get() == "team" {
+                squad_data
+                    .players
+                    .iter()
+                    .filter(|player| focus != "goalkeeping" || player.position == "goalkeeper")
+                    .map(|player| player.id.clone())
+                    .collect::<Vec<_>>()
+            } else {
+                vec![training_target.get()]
+            };
+            if player_ids.is_empty() {
+                set_notice.set(Some("Нет подходящих игроков для выбранного типа тренировок.".into()));
+                return;
+            }
+            let intensity = if focus == "recovery" {
+                0
+            } else {
+                match training_intensity.get().parse::<i16>() {
+                    Ok(value) if (20..=100).contains(&value) => value,
+                    _ => {
+                        set_notice.set(Some("Интенсивность должна быть от 20 до 100.".into()));
+                        return;
+                    }
+                }
+            };
+            let payload = serde_json::json!({
+                "player_ids": player_ids,
+                "focus": focus,
+                "intensity": intensity,
+            });
+            let body = match serde_json::to_string(&payload) {
+                Ok(value) => value,
+                Err(_) => {
+                    set_notice.set(Some("Не удалось подготовить тренировочный план.".into()));
+                    return;
+                }
+            };
+            let campaign_id = selected_id.get();
+            let set_notice = set_notice;
+            let set_squad = set_squad;
+            let set_starter_ids = set_starter_ids;
+            let set_substitute_ids = set_substitute_ids;
+            let set_lineup_formation = set_lineup_formation;
+            let set_training_saving = set_training_saving;
+            set_training_saving.set(true);
+            wasm_bindgen_futures::spawn_local(async move {
+                match api_request::<serde_json::Value>(
+                    &init_data,
+                    "POST",
+                    &format!("/api/v1/campaigns/{campaign_id}/training"),
+                    Some(body),
+                    Some(idempotency_key("training")),
+                )
+                .await
+                {
+                    Ok(result) => {
+                        let count = result["assigned_players"].as_u64().unwrap_or(0);
+                        refresh_squad(
+                            init_data,
+                            campaign_id,
+                            set_squad,
+                            set_starter_ids,
+                            set_substitute_ids,
+                            set_lineup_formation,
+                            set_notice,
+                        );
+                        set_notice.set(Some(format!("Тренировочный план сохранён для {count} игроков.")));
+                    }
+                    Err(error) => set_notice.set(Some(error)),
+                }
+                set_training_saving.set(false);
+            });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            set_notice.set(Some("Сохранение тренировок доступно в браузерной сборке.".into()));
         }
     };
 
@@ -1093,6 +1411,10 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                         set_eligible_heirs.set(Vec::new());
                                         set_season.set(None);
                                         set_match_report.set(None);
+                                        set_squad.set(None);
+                                        set_starter_ids.set(Vec::new());
+                                        set_substitute_ids.set(Vec::new());
+                                        set_lineup_formation.set("4-3-3".to_string());
                                         #[cfg(target_arch = "wasm32")]
                                         if let Some(init_data) = auth_data.get() {
                                             let campaign_id = id.clone();
@@ -1130,6 +1452,15 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                                     campaign_id.clone(),
                                                     set_season,
                                                     set_match_report,
+                                                    set_notice,
+                                                );
+                                                refresh_squad(
+                                                    init_data,
+                                                    campaign_id.clone(),
+                                                    set_squad,
+                                                    set_starter_ids,
+                                                    set_substitute_ids,
+                                                    set_lineup_formation,
                                                     set_notice,
                                                 );
                                             });
@@ -1332,6 +1663,174 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                             <button type="button" on:click=add_heir>"Добавить наследника"</button>
                         </label>
                     </div>
+                    <section class="dynasty-cloud-squad">
+                        <div class="dynasty-cloud-list-heading">
+                            <strong>"СОСТАВ И ТРЕНИРОВКИ"</strong>
+                            <span>{move || squad.get().map(|data| format!("{} · {} игроков · {}", data.team_name, data.players.len(), data.formation)).unwrap_or_else(|| "Состав не загружен".into())}</span>
+                        </div>
+                        {move || squad.get().map(|data| {
+                            let next_fixture = data.next_fixture_id.clone();
+                            let fixture_label = season.get().and_then(|season_data| {
+                                season_data.fixtures.iter()
+                                    .find(|fixture| Some(fixture.id.as_str()) == next_fixture.as_deref())
+                                    .map(|fixture| format!("{} · {} — {}", fixture.match_date, fixture.home_team, fixture.away_team))
+                            }).unwrap_or_else(|| "Следующий матч не найден в календаре".to_string());
+                            let player_options = data.players.iter().map(|player| {
+                                view! { <option value=player.id.clone()>{format!("{} · {}", player.full_name, player.position)}</option> }
+                            }).collect_view();
+                            let player_cards = data.players.into_iter().map(|player| {
+                                let player_id = player.id.clone();
+                                let status_id = player_id.clone();
+                                let click_id = player_id.clone();
+                                let details = format!(
+                                    "{} · №{} · {} лет · потенциал {}",
+                                    player.position,
+                                    player.shirt_number,
+                                    player.age,
+                                    player.potential
+                                );
+                                let attributes = format!(
+                                    "Скорость {} · удар {} · пас {} · защита {} · физика {} · вратарская {} · выносливость {}",
+                                    player.pace,
+                                    player.shooting,
+                                    player.passing,
+                                    player.defending,
+                                    player.physical,
+                                    player.goalkeeping,
+                                    player.stamina
+                                );
+                                let contract = player.contract_until.clone().unwrap_or_else(|| "—".into());
+                                let injury = player.injured_until.clone().map(|date| format!("Травма до {date}")).unwrap_or_default();
+                                let suspension = player.suspended_until.clone().map(|date| format!("Дисквалификация до {date}")).unwrap_or_default();
+                                let training = player.training_focus.clone().unwrap_or_else(|| "не назначена".into());
+                                let training_load = player.training_intensity.map(|value| format!("{value}%")).unwrap_or_else(|| "—".into());
+                                let commercial = format!(
+                                    "Стоимость €{:.2} млн · зарплата €{:.0} тыс./нед.",
+                                    player.market_value_minor as f64 / 100_000_000.0,
+                                    player.wage_minor as f64 / 100_000.0
+                                );
+                                let status = format!(
+                                    "Мораль {} · усталость {} · контракт до {} · {} · {}",
+                                    player.morale,
+                                    player.fatigue,
+                                    contract,
+                                    injury,
+                                    suspension
+                                );
+                                view! {
+                                    <article class="dynasty-cloud-player">
+                                        <div class="dynasty-cloud-player-main">
+                                            <strong>{player.full_name}</strong>
+                                            <small>{details}</small>
+                                            <small>{attributes}</small>
+                                            <small>{commercial}</small>
+                                            <small>{status}</small>
+                                            <small>{format!("Тренировка: {training} · нагрузка {training_load}")}</small>
+                                        </div>
+                                        <div class="dynasty-cloud-player-actions">
+                                            <span>{move || {
+                                                if starter_ids.get().contains(&status_id) {
+                                                    "ОСНОВА"
+                                                } else if substitute_ids.get().contains(&status_id) {
+                                                    "ЗАПАС"
+                                                } else {
+                                                    "ВНЕ ЗАЯВКИ"
+                                                }
+                                            }}</span>
+                                            <button type="button" on:click=move |_| {
+                                                let mut starters = starter_ids.get();
+                                                let mut substitutes = substitute_ids.get();
+                                                if let Some(index) = starters.iter().position(|id| id == &click_id) {
+                                                    starters.remove(index);
+                                                    if substitutes.len() < 7 {
+                                                        substitutes.push(click_id.clone());
+                                                    }
+                                                } else if let Some(index) = substitutes.iter().position(|id| id == &click_id) {
+                                                    substitutes.remove(index);
+                                                    if starters.len() < 11 {
+                                                        starters.push(click_id.clone());
+                                                    }
+                                                } else if starters.len() < 11 {
+                                                    starters.push(click_id.clone());
+                                                } else if substitutes.len() < 7 {
+                                                    substitutes.push(click_id.clone());
+                                                } else {
+                                                    set_notice.set(Some("Заявка уже заполнена: 11 игроков основы и 7 запасных.".into()));
+                                                }
+                                                set_starter_ids.set(starters);
+                                                set_substitute_ids.set(substitutes);
+                                            }>"Переключить заявку"</button>
+                                        </div>
+                                    </article>
+                                }
+                            }).collect_view();
+                            view! {
+                                <div class="dynasty-cloud-squad-controls">
+                                    <div class="dynasty-cloud-next-match">
+                                        <span>"БЛИЖАЙШИЙ МАТЧ"</span>
+                                        <strong>{fixture_label}</strong>
+                                    </div>
+                                    <div class="dynasty-cloud-lineup-controls">
+                                        <label class="dynasty-field">
+                                            <span>"ФОРМАЦИЯ"</span>
+                                            <select prop:value=move || lineup_formation.get()
+                                                on:change=move |event| set_lineup_formation.set(event_target_value(&event))>
+                                                <option value="4-3-3">"4-3-3"</option>
+                                                <option value="4-4-2">"4-4-2"</option>
+                                                <option value="3-5-2">"3-5-2"</option>
+                                                <option value="4-2-3-1">"4-2-3-1"</option>
+                                                <option value="3-4-3">"3-4-3"</option>
+                                            </select>
+                                        </label>
+                                        <div class="dynasty-cloud-counts">
+                                            <span>{move || format!("Основа: {}/11", starter_ids.get().len())}</span>
+                                            <span>{move || format!("Запас: {}/7", substitute_ids.get().len())}</span>
+                                        </div>
+                                        <button type="button" on:click=save_lineup
+                                            disabled=move || lineup_saving.get() || squad.get().and_then(|value| value.next_fixture_id).is_none()>
+                                            {move || if lineup_saving.get() { "Сохраняем заявку…" } else { "Сохранить заявку на матч" }}
+                                        </button>
+                                    </div>
+                                    <div class="dynasty-cloud-training-controls">
+                                        <label class="dynasty-field">
+                                            <span>"КОМУ НАЗНАЧИТЬ"</span>
+                                            <select prop:value=move || training_target.get()
+                                                on:change=move |event| set_training_target.set(event_target_value(&event))>
+                                                <option value="team">"Весь состав"</option>
+                                                {player_options}
+                                            </select>
+                                        </label>
+                                        <label class="dynasty-field">
+                                            <span>"ТИП ТРЕНИРОВКИ"</span>
+                                            <select prop:value=move || training_focus.get()
+                                                on:change=move |event| set_training_focus.set(event_target_value(&event))>
+                                                <option value="balanced">"Сбалансированная"</option>
+                                                <option value="finishing">"Завершение"</option>
+                                                <option value="passing">"Пас"</option>
+                                                <option value="defending">"Оборона"</option>
+                                                <option value="physical">"Физическая подготовка"</option>
+                                                <option value="goalkeeping">"Вратарская"</option>
+                                                <option value="recovery">"Восстановление"</option>
+                                            </select>
+                                        </label>
+                                        <label class="dynasty-field">
+                                            <span>{move || if training_focus.get() == "recovery" { "НАГРУЗКА: ВОССТАНОВЛЕНИЕ" } else { "ИНТЕНСИВНОСТЬ, %" }}</span>
+                                            <input type="range" min="20" max="100" step="10"
+                                                prop:value=move || training_intensity.get()
+                                                on:input=move |event| set_training_intensity.set(event_target_value(&event))
+                                                disabled=move || training_focus.get() == "recovery"/>
+                                        </label>
+                                        <button type="button" on:click=save_training disabled=move || training_saving.get()>
+                                            {move || if training_saving.get() { "Сохраняем план…" } else { "Сохранить тренировочный план" }}
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="dynasty-cloud-player-list">{player_cards}</div>
+                            }
+                        }).unwrap_or_else(|| view! {
+                            <p class="dynasty-cloud-empty">"Состав появится после подключения облачной кампании."</p>
+                        })}
+                    </section>
                     {move || if detail.campaign.status == "succession_pending" {
                         view! {
                             <div class="dynasty-cloud-succession">

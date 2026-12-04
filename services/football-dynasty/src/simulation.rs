@@ -16,7 +16,7 @@ use crate::{
     auth::Identity,
     errors::ApiError,
     match_engine::{MatchSquad, PlayerMatchEventKind, SubstitutionPlan, simulate_player_match},
-    player_lifecycle::{apply_training, recover, PlayerCareer, TrainingFocus, TrainingPlan},
+    player_lifecycle::{PlayerCareer, TrainingFocus, TrainingPlan, apply_training, recover},
     squad::{Formation, Lineup, Player, PlayerAttributes, Position, TacticalPlan},
     state::AppState,
 };
@@ -38,8 +38,14 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/v1/campaigns/{campaign_id}/season", get(get_season))
         .route("/api/v1/campaigns/{campaign_id}/squad", get(get_squad))
-        .route("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup", post(save_lineup))
-        .route("/api/v1/campaigns/{campaign_id}/training", post(set_training))
+        .route(
+            "/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup",
+            post(save_lineup),
+        )
+        .route(
+            "/api/v1/campaigns/{campaign_id}/training",
+            post(set_training),
+        )
         .route(
             "/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}",
             get(get_fixture),
@@ -150,9 +156,20 @@ pub struct CampaignSquadPlayerView {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
-pub struct SaveLineupRequest { pub formation: String, pub starter_ids: Vec<Uuid>, #[serde(default)] pub substitute_ids: Vec<Uuid> }
+pub struct SaveLineupRequest {
+    pub formation: String,
+    pub starter_ids: Vec<Uuid>,
+    #[serde(default)]
+    pub substitute_ids: Vec<Uuid>,
+}
 #[derive(Debug, Deserialize, Serialize)]
-pub struct SaveLineupResponse { pub fixture_id: Uuid, pub team_id: Uuid, pub formation: String, pub starters_saved: usize, pub substitutes_saved: usize }
+pub struct SaveLineupResponse {
+    pub fixture_id: Uuid,
+    pub team_id: Uuid,
+    pub formation: String,
+    pub starters_saved: usize,
+    pub substitutes_saved: usize,
+}
 
 #[derive(Debug, Serialize)]
 pub struct CampaignSquadView {
@@ -164,7 +181,6 @@ pub struct CampaignSquadView {
     pub substitute_ids: Vec<Uuid>,
     pub players: Vec<CampaignSquadPlayerView>,
 }
-
 
 #[derive(Debug, sqlx::FromRow)]
 struct MatchPlayerRow {
@@ -885,7 +901,8 @@ async fn tick_living_world(
 }
 
 pub async fn save_lineup(
-    State(state): State<AppState>, Extension(identity): Extension<Identity>,
+    State(state): State<AppState>,
+    Extension(identity): Extension<Identity>,
     Path((campaign_id, fixture_id)): Path<(Uuid, Uuid)>,
     headers: HeaderMap,
     Json(request): Json<SaveLineupRequest>,
@@ -893,15 +910,23 @@ pub async fn save_lineup(
     let key = command_key(&headers)?;
     let hash = request_hash(&(campaign_id, fixture_id, &request))?;
     let (defenders, midfielders, forwards) = match request.formation.as_str() {
-        "4-3-3" => (4usize, 3usize, 3usize), "4-4-2" => (4, 4, 2),
-        "3-5-2" => (3, 5, 2), "4-2-3-1" => (4, 5, 1), "3-4-3" => (3, 4, 3),
+        "4-3-3" => (4usize, 3usize, 3usize),
+        "4-4-2" => (4, 4, 2),
+        "3-5-2" => (3, 5, 2),
+        "4-2-3-1" => (4, 5, 1),
+        "3-4-3" => (3, 4, 3),
         _ => return Err(ApiError::bad_request("invalid_formation")),
     };
     if request.starter_ids.len() != 11 || request.substitute_ids.len() > 7 {
         return Err(ApiError::bad_request("invalid_matchday_squad_size"));
     }
     let mut unique = HashSet::new();
-    if request.starter_ids.iter().chain(&request.substitute_ids).any(|id| !unique.insert(*id)) {
+    if request
+        .starter_ids
+        .iter()
+        .chain(&request.substitute_ids)
+        .any(|id| !unique.insert(*id))
+    {
         return Err(ApiError::bad_request("duplicate_matchday_player"));
     }
     let mut tx = state.db.begin().await?;
@@ -914,44 +939,90 @@ pub async fn save_lineup(
         "SELECT t.id FROM fd.teams t JOIN fd.season_fixtures f
          ON f.campaign_id=t.campaign_id AND f.id=$2 AND t.id IN (f.home_team_id,f.away_team_id)
          WHERE t.campaign_id=$1 AND t.is_player_controlled=true AND f.status='scheduled'
-         FOR UPDATE OF f,t")
-        .bind(campaign_id).bind(fixture_id).fetch_optional(&mut *tx).await?
-        .ok_or_else(ApiError::not_found)?;
-    let selected_ids: Vec<Uuid> = request.starter_ids.iter().chain(&request.substitute_ids).copied().collect();
-    let players = crate::fd_query_as!((Uuid, String, Option<NaiveDate>, Option<NaiveDate>),
+         FOR UPDATE OF f,t"
+    )
+    .bind(campaign_id)
+    .bind(fixture_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(ApiError::not_found)?;
+    let selected_ids: Vec<Uuid> = request
+        .starter_ids
+        .iter()
+        .chain(&request.substitute_ids)
+        .copied()
+        .collect();
+    let players = crate::fd_query_as!(
+        (Uuid, String, Option<NaiveDate>, Option<NaiveDate>),
         "SELECT id,position,injured_until,suspended_until FROM fd.players
-         WHERE campaign_id=$1 AND team_id=$2 AND id=ANY($3)")
-        .bind(campaign_id).bind(team_id).bind(&selected_ids).fetch_all(&mut *tx).await?;
-    if players.len() != selected_ids.len() { return Err(ApiError::bad_request("matchday_player_not_in_controlled_team")); }
+         WHERE campaign_id=$1 AND team_id=$2 AND id=ANY($3)"
+    )
+    .bind(campaign_id)
+    .bind(team_id)
+    .bind(&selected_ids)
+    .fetch_all(&mut *tx)
+    .await?;
+    if players.len() != selected_ids.len() {
+        return Err(ApiError::bad_request(
+            "matchday_player_not_in_controlled_team",
+        ));
+    }
     let fixture_date: NaiveDate = crate::fd_query_scalar!(
-        "SELECT match_date FROM fd.season_fixtures WHERE campaign_id=$1 AND id=$2")
-        .bind(campaign_id).bind(fixture_id).fetch_one(&mut *tx).await?;
-    let by_id: BTreeMap<Uuid, (String, Option<NaiveDate>, Option<NaiveDate>)> = players.into_iter()
-        .map(|(id, pos, injured, suspended)| (id, (pos, injured, suspended))).collect();
+        "SELECT match_date FROM fd.season_fixtures WHERE campaign_id=$1 AND id=$2"
+    )
+    .bind(campaign_id)
+    .bind(fixture_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let by_id: BTreeMap<Uuid, (String, Option<NaiveDate>, Option<NaiveDate>)> = players
+        .into_iter()
+        .map(|(id, pos, injured, suspended)| (id, (pos, injured, suspended)))
+        .collect();
     let mut counts = (0usize, 0usize, 0usize, 0usize);
     for id in &request.starter_ids {
-        let (position, injured, suspended) = by_id.get(id).ok_or_else(|| ApiError::bad_request("unknown_matchday_player"))?;
-        if injured.is_some_and(|date| date >= fixture_date) || suspended.is_some_and(|date| date >= fixture_date) {
+        let (position, injured, suspended) = by_id
+            .get(id)
+            .ok_or_else(|| ApiError::bad_request("unknown_matchday_player"))?;
+        if injured.is_some_and(|date| date >= fixture_date)
+            || suspended.is_some_and(|date| date >= fixture_date)
+        {
             return Err(ApiError::conflict("unavailable_matchday_starter"));
         }
         match position.as_str() {
-            "goalkeeper" => counts.0 += 1, "defender" => counts.1 += 1,
-            "midfielder" => counts.2 += 1, "forward" => counts.3 += 1,
+            "goalkeeper" => counts.0 += 1,
+            "defender" => counts.1 += 1,
+            "midfielder" => counts.2 += 1,
+            "forward" => counts.3 += 1,
             _ => return Err(ApiError::conflict("invalid_player_position")),
         }
     }
     if counts != (1, defenders, midfielders, forwards) {
-        return Err(ApiError::bad_request("starting_eleven_does_not_match_formation"));
+        return Err(ApiError::bad_request(
+            "starting_eleven_does_not_match_formation",
+        ));
     }
     for id in &request.substitute_ids {
-        let (_, injured, suspended) = by_id.get(id).ok_or_else(|| ApiError::bad_request("unknown_matchday_player"))?;
-        if injured.is_some_and(|date| date >= fixture_date) || suspended.is_some_and(|date| date >= fixture_date) {
+        let (_, injured, suspended) = by_id
+            .get(id)
+            .ok_or_else(|| ApiError::bad_request("unknown_matchday_player"))?;
+        if injured.is_some_and(|date| date >= fixture_date)
+            || suspended.is_some_and(|date| date >= fixture_date)
+        {
             return Err(ApiError::conflict("unavailable_matchday_substitute"));
         }
     }
-    crate::fd_query!("DELETE FROM fd.match_lineups WHERE campaign_id=$1 AND fixture_id=$2 AND team_id=$3")
-        .bind(campaign_id).bind(fixture_id).bind(team_id).execute(&mut *tx).await?;
-    for (role, ids) in [("starter", &request.starter_ids), ("substitute", &request.substitute_ids)] {
+    crate::fd_query!(
+        "DELETE FROM fd.match_lineups WHERE campaign_id=$1 AND fixture_id=$2 AND team_id=$3"
+    )
+    .bind(campaign_id)
+    .bind(fixture_id)
+    .bind(team_id)
+    .execute(&mut *tx)
+    .await?;
+    for (role, ids) in [
+        ("starter", &request.starter_ids),
+        ("substitute", &request.substitute_ids),
+    ] {
         for player_id in ids {
             crate::fd_query!("INSERT INTO fd.match_lineups(campaign_id,fixture_id,team_id,player_id,role,position,shirt_number)
                 SELECT campaign_id,$2,team_id,id,$4,position,shirt_number FROM fd.players
@@ -964,13 +1035,17 @@ pub async fn save_lineup(
         .bind(campaign_id).bind(fixture_id).bind(team_id).bind(&request.formation).execute(&mut *tx).await?;
     crate::fd_query!("UPDATE fd.team_tactics SET formation=$3,updated_at=now() WHERE campaign_id=$1 AND team_id=$2")
         .bind(campaign_id).bind(team_id).bind(&request.formation).execute(&mut *tx).await?;
-    let result = SaveLineupResponse { fixture_id, team_id, formation: request.formation,
-        starters_saved: request.starter_ids.len(), substitutes_saved: request.substitute_ids.len() };
+    let result = SaveLineupResponse {
+        fixture_id,
+        team_id,
+        formation: request.formation,
+        starters_saved: request.starter_ids.len(),
+        substitutes_saved: request.substitute_ids.len(),
+    };
     complete(&mut tx, identity.telegram_id, &key, campaign_id, &result).await?;
     tx.commit().await?;
     Ok(Json(result))
 }
-
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct SetTrainingRequest {
@@ -989,11 +1064,24 @@ pub struct SetTrainingResponse {
 
 #[derive(Debug, sqlx::FromRow)]
 struct TrainingPlayerRow {
-    id: Uuid, age: i16, potential: i16,
-    pace: i16, shooting: i16, passing: i16, defending: i16, physical: i16,
-    goalkeeping: i16, stamina: i16, morale: i16, fatigue: i16,
-    injured_until: Option<NaiveDate>, contract_until: Option<NaiveDate>,
-    wage_minor: i64, market_value_minor: i64, focus: String, intensity: i16,
+    id: Uuid,
+    age: i16,
+    potential: i16,
+    pace: i16,
+    shooting: i16,
+    passing: i16,
+    defending: i16,
+    physical: i16,
+    goalkeeping: i16,
+    stamina: i16,
+    morale: i16,
+    fatigue: i16,
+    injured_until: Option<NaiveDate>,
+    contract_until: Option<NaiveDate>,
+    wage_minor: i64,
+    market_value_minor: i64,
+    focus: String,
+    intensity: i16,
 }
 
 fn training_focus(value: &str) -> Result<TrainingFocus, ApiError> {
@@ -1030,22 +1118,35 @@ async fn apply_daily_training(
             "defending":row.defending,"physical":row.physical,
             "goalkeeping":row.goalkeeping,"stamina":row.stamina,
         });
-        let to_u8 = |value: i16| u8::try_from(value).map_err(|_| ApiError::conflict("invalid_player_training_state"));
+        let to_u8 = |value: i16| {
+            u8::try_from(value).map_err(|_| ApiError::conflict("invalid_player_training_state"))
+        };
         let mut career = PlayerCareer {
             id: row.id,
-            age: to_u8(row.age)?, potential: to_u8(row.potential)?,
+            age: to_u8(row.age)?,
+            potential: to_u8(row.potential)?,
             attributes: PlayerAttributes {
-                pace:to_u8(row.pace)?, shooting:to_u8(row.shooting)?,
-                passing:to_u8(row.passing)?, defending:to_u8(row.defending)?,
-                physical:to_u8(row.physical)?, goalkeeping:to_u8(row.goalkeeping)?,
-                stamina:to_u8(row.stamina)?,
+                pace: to_u8(row.pace)?,
+                shooting: to_u8(row.shooting)?,
+                passing: to_u8(row.passing)?,
+                defending: to_u8(row.defending)?,
+                physical: to_u8(row.physical)?,
+                goalkeeping: to_u8(row.goalkeeping)?,
+                stamina: to_u8(row.stamina)?,
             },
-            morale:to_u8(row.morale)?, fatigue:to_u8(row.fatigue)?,
-            appearances:0, goals:0, assists:0, minutes_played:0,
-            injury_until:row.injured_until, suspension_matches:0,
-            contract_until:row.contract_until.unwrap_or_else(|| NaiveDate::from_ymd_opt(9999,12,31).expect("valid sentinel date")),
-            wage_minor:u64::try_from(row.wage_minor).unwrap_or_default(),
-            market_value_minor:u64::try_from(row.market_value_minor).unwrap_or_default(),
+            morale: to_u8(row.morale)?,
+            fatigue: to_u8(row.fatigue)?,
+            appearances: 0,
+            goals: 0,
+            assists: 0,
+            minutes_played: 0,
+            injury_until: row.injured_until,
+            suspension_matches: 0,
+            contract_until: row.contract_until.unwrap_or_else(|| {
+                NaiveDate::from_ymd_opt(9999, 12, 31).expect("valid sentinel date")
+            }),
+            wage_minor: u64::try_from(row.wage_minor).unwrap_or_default(),
+            market_value_minor: u64::try_from(row.market_value_minor).unwrap_or_default(),
         };
         let fatigue_before = career.fatigue;
         let focus_label = row.focus.clone();
@@ -1054,23 +1155,48 @@ async fn apply_daily_training(
             (0_u8, 0_i8)
         } else {
             let focus = training_focus(&row.focus)?;
-            let intensity = u8::try_from(row.intensity).map_err(|_| ApiError::conflict("invalid_training_intensity"))?;
-            let outcome = apply_training(&mut career, TrainingPlan { focus, intensity },
-                (campaign_seed as u64) ^ (game_date.num_days_from_ce() as u64).rotate_left(13))
-                .map_err(|_| ApiError::conflict("invalid_player_training_state"))?;
+            let intensity = u8::try_from(row.intensity)
+                .map_err(|_| ApiError::conflict("invalid_training_intensity"))?;
+            let outcome = apply_training(
+                &mut career,
+                TrainingPlan { focus, intensity },
+                (campaign_seed as u64) ^ (game_date.num_days_from_ce() as u64).rotate_left(13),
+            )
+            .map_err(|_| ApiError::conflict("invalid_player_training_state"))?;
             (outcome.attribute_gain, outcome.morale_change)
         };
         let improved_attribute = if gain > 0 {
             [
                 ("pace", row.pace, i16::from(career.attributes.pace)),
-                ("shooting", row.shooting, i16::from(career.attributes.shooting)),
+                (
+                    "shooting",
+                    row.shooting,
+                    i16::from(career.attributes.shooting),
+                ),
                 ("passing", row.passing, i16::from(career.attributes.passing)),
-                ("defending", row.defending, i16::from(career.attributes.defending)),
-                ("physical", row.physical, i16::from(career.attributes.physical)),
-                ("goalkeeping", row.goalkeeping, i16::from(career.attributes.goalkeeping)),
+                (
+                    "defending",
+                    row.defending,
+                    i16::from(career.attributes.defending),
+                ),
+                (
+                    "physical",
+                    row.physical,
+                    i16::from(career.attributes.physical),
+                ),
+                (
+                    "goalkeeping",
+                    row.goalkeeping,
+                    i16::from(career.attributes.goalkeeping),
+                ),
                 ("stamina", row.stamina, i16::from(career.attributes.stamina)),
-            ].into_iter().find(|(_, before, after)| after > before).map(|(name, _, _)| name.to_owned())
-        } else { None };
+            ]
+            .into_iter()
+            .find(|(_, before, after)| after > before)
+            .map(|(name, _, _)| name.to_owned())
+        } else {
+            None
+        };
         let attributes_after = json!({
             "pace":career.attributes.pace,"shooting":career.attributes.shooting,
             "passing":career.attributes.passing,"defending":career.attributes.defending,
@@ -1101,32 +1227,64 @@ pub async fn set_training(
     Json(request): Json<SetTrainingRequest>,
 ) -> Result<Json<SetTrainingResponse>, ApiError> {
     let unique: HashSet<Uuid> = request.player_ids.iter().copied().collect();
-    let valid_focus = matches!(request.focus.as_str(), "finishing"|"passing"|"defending"|"physical"|"goalkeeping"|"balanced"|"recovery");
-    let valid_intensity = if request.focus == "recovery" { request.intensity == 0 } else { (20..=100).contains(&request.intensity) };
-    if request.player_ids.is_empty() || request.player_ids.len() > 19
-        || unique.len() != request.player_ids.len() || !valid_focus || !valid_intensity {
+    let valid_focus = matches!(
+        request.focus.as_str(),
+        "finishing"
+            | "passing"
+            | "defending"
+            | "physical"
+            | "goalkeeping"
+            | "balanced"
+            | "recovery"
+    );
+    let valid_intensity = if request.focus == "recovery" {
+        request.intensity == 0
+    } else {
+        (20..=100).contains(&request.intensity)
+    };
+    if request.player_ids.is_empty()
+        || request.player_ids.len() > 25
+        || unique.len() != request.player_ids.len()
+        || !valid_focus
+        || !valid_intensity
+    {
         return Err(ApiError::bad_request("invalid_training_assignment"));
     }
     let key = command_key(&headers)?;
     let hash = request_hash(&(campaign_id, &request))?;
     let mut tx = state.db.begin().await?;
     set_owner(&mut tx, identity.telegram_id).await?;
-    if let Some(value) = reserve(&mut tx, identity.telegram_id, &key, "set_training", &hash).await? {
+    if let Some(value) = reserve(&mut tx, identity.telegram_id, &key, "set_training", &hash).await?
+    {
         tx.rollback().await?;
         return replay(value);
     }
-    let status: String = crate::fd_query_scalar!("SELECT status FROM fd.campaigns WHERE id=$1 FOR UPDATE")
-        .bind(campaign_id).fetch_optional(&mut *tx).await?.ok_or_else(ApiError::not_found)?;
-    if status != "active" { return Err(ApiError::conflict("campaign_not_active")); }
+    let status: String =
+        crate::fd_query_scalar!("SELECT status FROM fd.campaigns WHERE id=$1 FOR UPDATE")
+            .bind(campaign_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(ApiError::not_found)?;
+    if status != "active" {
+        return Err(ApiError::conflict("campaign_not_active"));
+    }
     let team_id: Uuid = crate::fd_query_scalar!("SELECT id FROM fd.teams WHERE campaign_id=$1 AND is_player_controlled=true ORDER BY created_at,id LIMIT 1")
         .bind(campaign_id).fetch_optional(&mut *tx).await?.ok_or_else(ApiError::not_found)?;
     let owned_count: i64 = crate::fd_query_scalar!("SELECT COUNT(*) FROM fd.players WHERE campaign_id=$1 AND team_id=$2 AND id=ANY($3) AND ($4::text<>'goalkeeping' OR position='goalkeeper')")
         .bind(campaign_id).bind(team_id).bind(&request.player_ids).bind(&request.focus).fetch_one(&mut *tx).await?;
-    if owned_count != request.player_ids.len() as i64 { return Err(ApiError::not_found()); }
+    if owned_count != request.player_ids.len() as i64 {
+        return Err(ApiError::not_found());
+    }
     crate::fd_query!("INSERT INTO fd.player_training_plans(campaign_id,player_id,focus,intensity) SELECT $1,p.id,$4,$5 FROM fd.players p WHERE p.campaign_id=$1 AND p.team_id=$2 AND p.id=ANY($3) ON CONFLICT(campaign_id,player_id) DO UPDATE SET focus=EXCLUDED.focus,intensity=EXCLUDED.intensity,updated_at=now()")
         .bind(campaign_id).bind(team_id).bind(&request.player_ids).bind(&request.focus).bind(request.intensity)
         .execute(&mut *tx).await?;
-    let result = SetTrainingResponse { campaign_id, team_id, assigned_players:request.player_ids.len(), focus:request.focus.clone(), intensity:request.intensity };
+    let result = SetTrainingResponse {
+        campaign_id,
+        team_id,
+        assigned_players: request.player_ids.len(),
+        focus: request.focus.clone(),
+        intensity: request.intensity,
+    };
     crate::fd_query!("INSERT INTO fd.chronicle(campaign_id,event_type,title,game_year,payload) SELECT $1,'training_plan_updated','Training plan updated',current_year,$2 FROM fd.campaigns WHERE id=$1")
         .bind(campaign_id).bind(json!({"player_ids":request.player_ids,"focus":request.focus,"intensity":request.intensity}))
         .execute(&mut *tx).await?;
@@ -1160,10 +1318,10 @@ pub async fn get_squad(
            '4-3-3'
          )"
     )
-        .bind(campaign_id)
-        .bind(team.0)
-        .fetch_one(&mut *tx)
-        .await?;
+    .bind(campaign_id)
+    .bind(team.0)
+    .fetch_one(&mut *tx)
+    .await?;
     let players = crate::fd_query_as!(CampaignSquadPlayerView,
         "SELECT p.id,p.full_name,p.position,p.shirt_number,p.age,p.pace,p.shooting,p.passing,p.defending,p.physical,
                 p.goalkeeping,p.stamina,p.morale,p.fatigue,p.potential,p.market_value_minor,p.wage_minor,
@@ -1182,17 +1340,34 @@ pub async fn get_squad(
          WHERE campaign_id=$1 AND status='scheduled' AND (home_team_id=$2 OR away_team_id=$2)
          ORDER BY match_date,matchday,id LIMIT 1"
     )
-        .bind(campaign_id).bind(team.0).fetch_optional(&mut *tx).await?;
+    .bind(campaign_id)
+    .bind(team.0)
+    .fetch_optional(&mut *tx)
+    .await?;
     let lineup_rows = if let Some(fixture_id) = next_fixture_id {
-        crate::fd_query_as!((Uuid, String),
+        crate::fd_query_as!(
+            (Uuid, String),
             "SELECT player_id,role FROM fd.match_lineups
-             WHERE campaign_id=$1 AND fixture_id=$2 AND team_id=$3 ORDER BY shirt_number")
-            .bind(campaign_id).bind(fixture_id).bind(team.0).fetch_all(&mut *tx).await?
+             WHERE campaign_id=$1 AND fixture_id=$2 AND team_id=$3 ORDER BY shirt_number"
+        )
+        .bind(campaign_id)
+        .bind(fixture_id)
+        .bind(team.0)
+        .fetch_all(&mut *tx)
+        .await?
     } else {
         Vec::new()
     };
-    let starter_ids = lineup_rows.iter().filter(|(_, role)| role == "starter").map(|(id, _)| *id).collect();
-    let substitute_ids = lineup_rows.iter().filter(|(_, role)| role == "substitute").map(|(id, _)| *id).collect();
+    let starter_ids = lineup_rows
+        .iter()
+        .filter(|(_, role)| role == "starter")
+        .map(|(id, _)| *id)
+        .collect();
+    let substitute_ids = lineup_rows
+        .iter()
+        .filter(|(_, role)| role == "substitute")
+        .map(|(id, _)| *id)
+        .collect();
     tx.commit().await?;
     Ok(Json(CampaignSquadView {
         team_id: team.0,
@@ -1204,7 +1379,6 @@ pub async fn get_squad(
         players,
     }))
 }
-
 
 pub async fn get_season(
     State(state): State<AppState>,
