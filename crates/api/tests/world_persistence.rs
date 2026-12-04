@@ -141,7 +141,10 @@ async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
     assert_eq!(tick_status, StatusCode::OK, "{ticked}");
     assert_eq!(ticked["world"]["tick"], 1);
     assert_eq!(ticked["world"]["settlements"]["1"]["food_stock"], 7);
-    assert_eq!(ticked["world"]["locations"]["90"]["resources"]["iron"]["stock"], 7);
+    assert_eq!(
+        ticked["world"]["locations"]["90"]["resources"]["iron"]["stock"],
+        7
+    );
     assert_eq!(ticked["world"]["settlements"]["1"]["location_id"], 90);
 
     let (tick_replay_status, tick_replay) = call(
@@ -172,10 +175,17 @@ async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
         Some("world-extract-0001"),
         extraction.clone(),
         API_TOKEN,
-    ).await;
+    )
+    .await;
     assert_eq!(extract_status, StatusCode::OK, "{extracted}");
-    assert_eq!(extracted["world"]["locations"]["90"]["resources"]["iron"]["stock"], 4);
-    assert_eq!(extracted["world"]["settlements"]["1"]["inventory"]["iron"], 3);
+    assert_eq!(
+        extracted["world"]["locations"]["90"]["resources"]["iron"]["stock"],
+        4
+    );
+    assert_eq!(
+        extracted["world"]["settlements"]["1"]["inventory"]["iron"],
+        3
+    );
 
     let (extract_replay_status, extract_replay) = call(
         app.clone(),
@@ -184,9 +194,13 @@ async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
         Some("world-extract-0001"),
         extraction,
         API_TOKEN,
-    ).await;
+    )
+    .await;
     assert_eq!(extract_replay_status, StatusCode::OK);
-    assert_eq!(extract_replay, extracted, "repeated extraction must not duplicate resource stock");
+    assert_eq!(
+        extract_replay, extracted,
+        "repeated extraction must not duplicate resource stock"
+    );
 
     let trade = json!({
         "seller_id": 1,
@@ -295,8 +309,14 @@ async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
     .await;
     assert_eq!(reload_status, StatusCode::OK);
     assert_eq!(reloaded["world"]["tick"], 1);
-    assert_eq!(reloaded["world"]["locations"]["90"]["resources"]["iron"]["stock"], 4);
-    assert_eq!(reloaded["world"]["settlements"]["1"]["inventory"]["iron"], 3);
+    assert_eq!(
+        reloaded["world"]["locations"]["90"]["resources"]["iron"]["stock"],
+        4
+    );
+    assert_eq!(
+        reloaded["world"]["settlements"]["1"]["inventory"]["iron"],
+        3
+    );
     assert_eq!(
         reloaded["world"]["event_log"].as_array().unwrap().len(),
         events.as_array().unwrap().len()

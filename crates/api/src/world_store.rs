@@ -87,7 +87,12 @@ impl WorldCommand {
             } => world
                 .execute_trade(*seller_id, *buyer_id, *kind, *quantity, *unit_price_minor)
                 .map_err(StoreError::from),
-            Self::ExtractResource { location_id, settlement_id, kind, quantity } => world
+            Self::ExtractResource {
+                location_id,
+                settlement_id,
+                kind,
+                quantity,
+            } => world
                 .extract_resource(*location_id, *settlement_id, *kind, *quantity)
                 .map_err(StoreError::from),
         }
