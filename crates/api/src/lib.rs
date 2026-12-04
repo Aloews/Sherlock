@@ -2,7 +2,7 @@ use axum::{
     Json, Router,
     body::Body,
     extract::{Extension, Path, State},
-    http::{Request, StatusCode, header},
+    http::{HeaderName, HeaderValue, Method, Request, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::get,
@@ -10,9 +10,10 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::sync::Arc;
-use tower_http::trace::TraceLayer;
+use tower_http::{cors::{AllowOrigin, CorsLayer}, trace::TraceLayer};
 use uuid::Uuid;
 
+pub mod telegram_auth;
 pub mod world_store;
 
 #[derive(Clone)]
@@ -20,7 +21,9 @@ pub struct AppState {
     pool: PgPool,
     api_token: Arc<str>,
     actor_id: Arc<str>,
-}
+    telegram_bot_token: Option<Arc<str>>,
+    allowed_origin: Option<HeaderValue>,
+
 
 impl AppState {
     pub fn new(
@@ -32,7 +35,22 @@ impl AppState {
             pool,
             api_token: api_token.into(),
             actor_id: actor_id.into(),
+            telegram_bot_token: None,
+            allowed_origin: None,
         }
+    }
+
+    pub fn with_telegram_bot_token(mut self, token: impl Into<Arc<str>>) -> Self {
+        self.telegram_bot_token = Some(token.into());
+        self
+    }
+
+    pub fn with_allowed_origin(
+        mut self,
+        origin: &str,
+    ) -> Result<Self, axum::http::header::InvalidHeaderValue> {
+        self.allowed_origin = Some(HeaderValue::from_str(origin)?);
+        Ok(self)
     }
 
     pub fn pool(&self) -> &PgPool {
@@ -114,19 +132,38 @@ async fn authenticate(
     mut request: Request<Body>,
     next: Next,
 ) -> Response {
-    let supplied = request
+    // Telegram identity takes precedence when initData is present. Invalid
+    // initData never falls back to the operator Bearer identity.
+    let telegram_init_data = request
         .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "));
-
-    if !supplied.is_some_and(|value| constant_time_equal(value, &state.api_token)) {
-        return ApiError::Unauthorized.into_response();
-    }
-
-    request
-        .extensions_mut()
-        .insert(ActorId(state.actor_id.to_string()));
+        .get("x-tg-init-data")
+        .and_then(|value| value.to_str().ok());
+    let actor_id = if let Some(init_data) = telegram_init_data {
+        let Some(bot_token) = state.telegram_bot_token.as_deref() else {
+            return ApiError::Unauthorized.into_response();
+        };
+        match telegram_auth::verify_init_data(bot_token, init_data) {
+            Ok(telegram_id) => format!("telegram:{telegram_id}"),
+            Err(telegram_auth::TelegramAuthError::Invalid) => {
+                return ApiError::Unauthorized.into_response();
+            }
+            Err(telegram_auth::TelegramAuthError::Unavailable) => {
+                return ApiError::Internal("Telegram signature verifier unavailable".into())
+                    .into_response();
+            }
+        }
+    } else {
+        let supplied = request
+            .headers()
+            .get(header::AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "));
+        if !supplied.is_some_and(|value| constant_time_equal(value, &state.api_token)) {
+            return ApiError::Unauthorized.into_response();
+        }
+        state.actor_id.to_string()
+    };
+    request.extensions_mut().insert(ActorId(actor_id));
     next.run(request).await
 }
 
@@ -326,6 +363,21 @@ async fn verify_replay(
 }
 
 pub fn router(state: AppState) -> Router {
+    let cors = {
+        let mut layer = CorsLayer::new()
+            .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+            .allow_headers([
+                header::AUTHORIZATION,
+                header::CONTENT_TYPE,
+                HeaderName::from_static("idempotency-key"),
+                HeaderName::from_static("x-tg-init-data"),
+            ]);
+        if let Some(origin) = state.allowed_origin.clone() {
+            layer = layer.allow_origin(AllowOrigin::exact(origin));
+        }
+        layer
+    };
+
     let protected = Router::new()
         .route("/api/v1/worlds", get(list_worlds).post(create_world))
         .route("/api/v1/worlds/{id}", get(get_world))
@@ -349,6 +401,7 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(health))
         .route("/readyz", get(readiness))
         .merge(protected)
+        .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

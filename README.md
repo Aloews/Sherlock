@@ -34,7 +34,7 @@ The API listens on SHERLOCK_BIND (default 0.0.0.0:8080) and requires:
 - SHERLOCK_WORLD_ACTOR_ID — optional actor identifier; defaults to world-operator.
 - SHERLOCK_WORLD_RUN_MIGRATIONS=true — optional controlled migration step. Prefer applying reviewed migrations separately before traffic.
 
-The current Bearer identity is a configured operator principal, not a finished end-user identity system. Do not expose the API token in browser JavaScript or commit it to this repository. Multi-user authentication and self-service tenant provisioning remain release gates.
+The operator Bearer identity remains available for controlled administration and CI. When `SHERLOCK_WORLD_TELEGRAM_BOT_TOKEN` is configured, requests carrying `x-tg-init-data` are verified with Telegram's HMAC-SHA-256 Mini App scheme and scoped to `telegram:<user_id>`. Invalid or expired initData is rejected and never falls back to the operator identity. Do not expose the bot token or operator token in browser JavaScript or commit either secret. Telegram owner isolation is tested against PostgreSQL; organization/tenant membership and self-service provisioning remain release gates.
 
 ### Routes
 

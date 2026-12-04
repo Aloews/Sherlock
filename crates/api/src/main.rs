@@ -25,7 +25,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         MIGRATOR.run(&pool).await?;
     }
 
-    let state = AppState::new(pool, api_token, actor_id);
+    let mut state = AppState::new(pool, api_token, actor_id);
+    if let Ok(bot_token) = env::var("SHERLOCK_WORLD_TELEGRAM_BOT_TOKEN") {
+        state = state.with_telegram_bot_token(bot_token);
+    }
+    if let Ok(origin) = env::var("SHERLOCK_WORLD_ALLOWED_ORIGIN") {
+        state = state.with_allowed_origin(&origin)?;
+    }
     let address: SocketAddr = env::var("SHERLOCK_BIND")
         .unwrap_or_else(|_| "0.0.0.0:8080".into())
         .parse()?;
