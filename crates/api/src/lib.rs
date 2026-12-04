@@ -152,6 +152,8 @@ async fn readiness(State(state): State<AppState>) -> Result<Json<HealthResponse>
 struct CreateWorldBody {
     name: String,
     seed: u64,
+    #[serde(default)]
+    locations: Vec<sherlock_world_core::Location>,
     settlements: Vec<sherlock_world_core::Settlement>,
 }
 
@@ -165,6 +167,14 @@ struct TradeBody {
     kind: sherlock_world_core::ResourceKind,
     quantity: u64,
     unit_price_minor: u64,
+}
+
+#[derive(Deserialize)]
+struct ExtractBody {
+    location_id: u64,
+    settlement_id: u64,
+    kind: sherlock_world_core::ResourceKind,
+    quantity: u64,
 }
 
 fn idempotency_key(headers: &axum::http::HeaderMap) -> Result<&str, ApiError> {
@@ -199,6 +209,7 @@ async fn create_world(
         world_store::CreateWorldRequest {
             name: body.name,
             seed: body.seed,
+            locations: body.locations,
             settlements: body.settlements,
         },
     )
@@ -279,6 +290,30 @@ async fn execute_trade(
     .map_err(Into::into)
 }
 
+async fn extract_resource(
+    State(state): State<AppState>,
+    Extension(actor): Extension<ActorId>,
+    Path(id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<ExtractBody>,
+) -> Result<Json<world_store::WorldRecord>, ApiError> {
+    world_store::execute_command(
+        &state.pool,
+        &actor.0,
+        id,
+        idempotency_key(&headers)?,
+        world_store::WorldCommand::ExtractResource {
+            location_id: body.location_id,
+            settlement_id: body.settlement_id,
+            kind: body.kind,
+            quantity: body.quantity,
+        },
+    )
+    .await
+    .map(Json)
+    .map_err(Into::into)
+}
+
 async fn verify_replay(
     State(state): State<AppState>,
     Extension(actor): Extension<ActorId>,
@@ -302,6 +337,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/worlds/{id}/trades",
             axum::routing::post(execute_trade),
+        )
+        .route(
+            "/api/v1/worlds/{id}/extract",
+            axum::routing::post(extract_resource),
         )
         .route("/api/v1/worlds/{id}/verify-replay", get(verify_replay))
         .route_layer(middleware::from_fn_with_state(state.clone(), authenticate));

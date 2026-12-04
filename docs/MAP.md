@@ -10,7 +10,7 @@ Authoritative concept: [PRODUCT_CONCEPT.md](PRODUCT_CONCEPT.md).
 
 The repository is a Rust-first rebuild of the historical world simulation. The historical world domain is the product north star; football is a specialized optional sector.
 
-- The world-core crate contains deterministic tick advancement, settlement founding events, food production/consumption, bounded resource regeneration, inventories, integer treasury balances and atomic bilateral trade.
+- The world-core crate contains deterministic tick advancement, canonical geographic locations with integer microdegree coordinates, location-owned resource deposits, settlement-to-location links, once-per-location resource regeneration, atomic resource extraction, food production/consumption, inventories, integer treasury balances and atomic bilateral trade.
 - The Axum API is no longer only a health endpoint: it has a PostgreSQL-backed world API, snapshot storage, causal event records, idempotent commands and replay verification. The durable API slice is exercised against PostgreSQL 17 in CI.
 - The world API currently uses one configured Bearer operator identity. Multi-user identity, tenant provisioning, per-user UI access and deployment of a separate historical-world database are not complete.
 - The Leptos/WASM client still primarily hosts the local Alias and Football Dynasty experiences. There is not yet a world-creation/inspection client.
@@ -36,7 +36,7 @@ The durable API slice is real backend functionality, but it does not yet satisfy
 - The owner identity is a configured operator token, not a finished multi-user identity/tenant model.
 - No separate historical-world production database or world API deployment has been provisioned.
 - The browser has no historical-world creation, observer, inspector or intervention experience.
-- No geographic map/resource locations, households, demographic cohorts, labor, production sites, transport, market-clearing prices, multi-calendar scheduler or environment feedback yet.
+- Household structures, demographic cohorts, labor, production sites, transport/logistics, market-clearing prices, multi-calendar scheduler and environment feedback remain unimplemented.
 - Historical evidence/provenance is currently marked as generated simulation provenance. No real historical facts have been imported or source-attributed in the world engine.
 - The first milestone is not accepted until the missing domain layers, secure identity, UI loop and independent end-to-end runtime evidence are complete.
 ## Product boundaries
@@ -59,7 +59,8 @@ The durable API slice is real backend functionality, but it does not yet satisfy
 - [ ] Add invariant/property-test harness and small deterministic reference world.
 
 ### W1 — First playable systemic vertical slice
-- [ ] Model geography/resource locations, resource stocks/flows, settlements and population cohorts.
+- [x] Model canonical geography/resource locations, location-owned resource stocks/flows, settlement links and once-per-tick resource regeneration.
+- [ ] Model settlements and population cohorts with household-level demography.
 - [ ] Model households, labor, production sites, goods, inventories, transport and trade.
 - [ ] Model treasury, ledger and prices with explicit accounting invariants.
 - [ ] Advance multiple ticks and generations; inspect causes and replay from seed.

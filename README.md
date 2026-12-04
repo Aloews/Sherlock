@@ -80,3 +80,6 @@ cargo run -p sherlock-api
 - The Football Dynasty production service is separate and must not be used as the historical world database.
 - The browser is not yet a world client: a secure user identity flow must precede exposing world mutations to it.
 - A build, mock, fixture, health endpoint or successful test alone does not accept a playable product. See docs/MAP.md and docs/PRODUCT_CONCEPT.md for the north star and remaining gates.
+
+
+The persistent world API accepts location-owned resource deposits when creating worlds. Settlements link to canonical locations using `location_id`; natural stock regenerates once per location per tick. The authenticated, idempotent `POST /api/v1/worlds/{id}/extract` command transfers available stock into the linked settlement inventory and records a causal event.

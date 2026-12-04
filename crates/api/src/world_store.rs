@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool, Row};
 use uuid::Uuid;
 
-use sherlock_world_core::{ResourceKind, Settlement, World, WorldError};
+use sherlock_world_core::{Location, ResourceKind, Settlement, World, WorldError};
 
 pub const RULESET_VERSION: i32 = 1;
 
@@ -66,6 +66,12 @@ pub enum WorldCommand {
         quantity: u64,
         unit_price_minor: u64,
     },
+    ExtractResource {
+        location_id: u64,
+        settlement_id: u64,
+        kind: ResourceKind,
+        quantity: u64,
+    },
 }
 
 impl WorldCommand {
@@ -81,6 +87,9 @@ impl WorldCommand {
             } => world
                 .execute_trade(*seller_id, *buyer_id, *kind, *quantity, *unit_price_minor)
                 .map_err(StoreError::from),
+            Self::ExtractResource { location_id, settlement_id, kind, quantity } => world
+                .extract_resource(*location_id, *settlement_id, *kind, *quantity)
+                .map_err(StoreError::from),
         }
     }
 
@@ -88,6 +97,7 @@ impl WorldCommand {
         match self {
             Self::AdvanceTick => "advance_tick",
             Self::Trade { .. } => "trade",
+            Self::ExtractResource { .. } => "extract_resource",
         }
     }
 }
@@ -96,6 +106,8 @@ impl WorldCommand {
 pub struct CreateWorldRequest {
     pub name: String,
     pub seed: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locations: Vec<Location>,
     pub settlements: Vec<Settlement>,
 }
 
@@ -192,6 +204,9 @@ pub async fn create_world(
 
     let id = Uuid::new_v4();
     let mut world = World::new(internal_world_id(id), request.seed);
+    for location in request.locations {
+        world.add_location(location)?;
+    }
     for settlement in request.settlements {
         world.add_settlement(settlement)?;
     }
