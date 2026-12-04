@@ -63,7 +63,7 @@ cargo test --workspace --all-targets
 cargo check -p sherlock-web --target wasm32-unknown-unknown
 ```
 
-The API integration test requires a disposable PostgreSQL 17 database and DATABASE_URL. It applies migrations to the test database and must never be pointed at production.
+The API persistence integration test is explicitly ignored in PostgreSQL-independent workspace runs. The Rust World Simulation CI starts a disposable PostgreSQL 17 service, sets DATABASE_URL, applies migrations and runs it with `cargo test -p sherlock-api --test world_persistence -- --ignored`. Never point this test at production.
 
 Run the world API locally:
 

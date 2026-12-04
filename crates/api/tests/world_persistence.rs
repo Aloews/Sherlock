@@ -45,6 +45,7 @@ async fn call(
 }
 
 #[tokio::test]
+#[ignore = "requires disposable PostgreSQL; run in rust-world-simulation CI"]
 async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
     let database_url = std::env::var("DATABASE_URL")
         .expect("DATABASE_URL must be supplied by the PostgreSQL CI service");
