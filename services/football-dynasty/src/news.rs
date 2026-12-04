@@ -35,14 +35,46 @@ struct FeedSource {
 // pipeline. Disabled feeds and feeds with known encoding/security failures are
 // intentionally not reintroduced here.
 const FEEDS: &[FeedSource] = &[
-    FeedSource { name: "BBC Sport", url: "https://feeds.bbci.co.uk/sport/football/rss.xml", lang: "en" },
-    FeedSource { name: "The Guardian", url: "https://www.theguardian.com/football/rss", lang: "en" },
-    FeedSource { name: "Чемпионат", url: "https://www.championat.com/rss/news/football/", lang: "ru" },
-    FeedSource { name: "Спорт-Экспресс", url: "https://www.sport-express.ru/services/materials/news/se/", lang: "ru" },
-    FeedSource { name: "Marca", url: "https://e00-marca.uecdn.es/rss/futbol/primera-division.xml", lang: "es" },
-    FeedSource { name: "Mundo Deportivo", url: "https://www.mundodeportivo.com/feed/rss/futbol", lang: "es" },
-    FeedSource { name: "Foot Mercato", url: "https://www.footmercato.net/flux-rss", lang: "fr" },
-    FeedSource { name: "Sky Sports", url: "https://www.skysports.com/rss/11095", lang: "en" },
+    FeedSource {
+        name: "BBC Sport",
+        url: "https://feeds.bbci.co.uk/sport/football/rss.xml",
+        lang: "en",
+    },
+    FeedSource {
+        name: "The Guardian",
+        url: "https://www.theguardian.com/football/rss",
+        lang: "en",
+    },
+    FeedSource {
+        name: "Чемпионат",
+        url: "https://www.championat.com/rss/news/football/",
+        lang: "ru",
+    },
+    FeedSource {
+        name: "Спорт-Экспресс",
+        url: "https://www.sport-express.ru/services/materials/news/se/",
+        lang: "ru",
+    },
+    FeedSource {
+        name: "Marca",
+        url: "https://e00-marca.uecdn.es/rss/futbol/primera-division.xml",
+        lang: "es",
+    },
+    FeedSource {
+        name: "Mundo Deportivo",
+        url: "https://www.mundodeportivo.com/feed/rss/futbol",
+        lang: "es",
+    },
+    FeedSource {
+        name: "Foot Mercato",
+        url: "https://www.footmercato.net/flux-rss",
+        lang: "fr",
+    },
+    FeedSource {
+        name: "Sky Sports",
+        url: "https://www.skysports.com/rss/11095",
+        lang: "en",
+    },
 ];
 
 #[derive(Clone, Debug, Serialize)]
@@ -115,7 +147,13 @@ impl NewsService {
             return fresh;
         }
 
-        if let Some(mut stale) = self.cache.read().await.as_ref().map(|cached| cached.response.clone()) {
+        if let Some(mut stale) = self
+            .cache
+            .read()
+            .await
+            .as_ref()
+            .map(|cached| cached.response.clone())
+        {
             stale.stale = true;
             stale.sources = fresh.sources;
             return stale;
@@ -366,7 +404,13 @@ mod tests {
         assert_eq!(items[0].lang, "en");
         assert_eq!(items[0].title, "Club announces a signing");
         assert_eq!(items[0].summary.as_deref(), Some("A new forward joins."));
-        assert!(items[0].published_at.as_deref().unwrap().starts_with("2026-12-04T12:30:00"));
+        assert!(
+            items[0]
+                .published_at
+                .as_deref()
+                .unwrap()
+                .starts_with("2026-12-04T12:30:00")
+        );
     }
 
     #[test]
