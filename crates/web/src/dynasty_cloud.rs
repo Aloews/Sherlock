@@ -53,7 +53,9 @@ struct CampaignSquadView {
     team_name: String,
     formation: String,
     next_fixture_id: Option<String>,
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     starter_ids: Vec<String>,
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     substitute_ids: Vec<String>,
     players: Vec<CampaignSquadPlayer>,
 }
@@ -431,6 +433,10 @@ fn execute_succession(
     set_eligible_heirs: WriteSignal<Vec<EligibleHeir>>,
     set_season: WriteSignal<Option<SeasonView>>,
     set_match_report: WriteSignal<Option<FixtureMatchView>>,
+    set_squad: WriteSignal<Option<CampaignSquadView>>,
+    set_starter_ids: WriteSignal<Vec<String>>,
+    set_substitute_ids: WriteSignal<Vec<String>>,
+    set_lineup_formation: WriteSignal<String>,
     set_notice: WriteSignal<Option<String>>,
 ) {
     wasm_bindgen_futures::spawn_local(async move {
@@ -487,6 +493,11 @@ fn execute_succession(
                     campaign_id.clone(),
                     set_season,
                     set_match_report,
+                    set_notice,
+                );
+                refresh_squad(
+                    init_data,
+                    campaign_id,
                     set_squad,
                     set_starter_ids,
                     set_substitute_ids,
@@ -746,6 +757,10 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                     set_eligible_heirs,
                     set_season,
                     set_match_report,
+                    set_squad,
+                    set_starter_ids,
+                    set_substitute_ids,
+                    set_lineup_formation,
                     set_notice,
                 );
             } else {
@@ -1860,6 +1875,10 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                                                 set_eligible_heirs,
                                                                 set_season,
                                                                 set_match_report,
+                                                                set_squad,
+                                                                set_starter_ids,
+                                                                set_substitute_ids,
+                                                                set_lineup_formation,
                                                                 set_notice,
                                                             );
                                                         }
