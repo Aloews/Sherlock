@@ -15,8 +15,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| "DATABASE_URL is required for the persistent world API")?;
     let api_token = env::var("SHERLOCK_WORLD_API_TOKEN")
         .map_err(|_| "SHERLOCK_WORLD_API_TOKEN is required; world mutations are never anonymous")?;
-    let actor_id = env::var("SHERLOCK_WORLD_ACTOR_ID")
-        .unwrap_or_else(|_| "world-operator".to_string());
+    let actor_id =
+        env::var("SHERLOCK_WORLD_ACTOR_ID").unwrap_or_else(|_| "world-operator".to_string());
     let pool = connect_pool(&database_url).await?;
 
     if env::var("SHERLOCK_WORLD_RUN_MIGRATIONS")

@@ -146,13 +146,19 @@ pub async fn create_world(
 ) -> Result<WorldRecord, StoreError> {
     validate_key(idempotency_key)?;
     if request.name.trim().is_empty() || request.name.trim().len() > 100 {
-        return Err(StoreError::Invalid("World name must contain 1–100 characters.".into()));
+        return Err(StoreError::Invalid(
+            "World name must contain 1–100 characters.".into(),
+        ));
     }
     if request.seed > i64::MAX as u64 {
-        return Err(StoreError::Invalid("Seed exceeds the supported signed 64-bit range.".into()));
+        return Err(StoreError::Invalid(
+            "Seed exceeds the supported signed 64-bit range.".into(),
+        ));
     }
     if !(2..=12).contains(&request.settlements.len()) {
-        return Err(StoreError::Invalid("A first world must contain between 2 and 12 settlements.".into()));
+        return Err(StoreError::Invalid(
+            "A first world must contain between 2 and 12 settlements.".into(),
+        ));
     }
 
     let hash = request_hash(&request)?;
@@ -221,15 +227,7 @@ pub async fn create_world(
     .execute(&mut *tx)
     .await?;
 
-    append_events(
-        &mut *tx,
-        id,
-        actor_id,
-        idempotency_key,
-        0,
-        &world,
-    )
-    .await?;
+    append_events(&mut *tx, id, actor_id, idempotency_key, 0, &world).await?;
 
     sqlx::query(
         "INSERT INTO sherlock_world.create_receipts (actor_id, idempotency_key, request_hash, world_id, response) VALUES ($1,$2,$3,$4,$5)",
@@ -248,7 +246,9 @@ pub async fn create_world(
 
 pub fn validate_key(key: &str) -> Result<(), StoreError> {
     if !(8..=128).contains(&key.len()) || key.chars().any(char::is_control) {
-        return Err(StoreError::Invalid("Idempotency-Key must be 8–128 visible characters.".into()));
+        return Err(StoreError::Invalid(
+            "Idempotency-Key must be 8–128 visible characters.".into(),
+        ));
     }
     Ok(())
 }
@@ -268,8 +268,10 @@ pub async fn list_worlds(pool: &PgPool, actor_id: &str) -> Result<Vec<WorldSumma
             Ok(WorldSummary {
                 id: row.try_get("id")?,
                 name: row.try_get("name")?,
-                seed: u64::try_from(seed).map_err(|_| StoreError::Invalid("Stored seed is negative.".into()))?,
-                tick: u64::try_from(tick).map_err(|_| StoreError::Invalid("Stored tick is negative.".into()))?,
+                seed: u64::try_from(seed)
+                    .map_err(|_| StoreError::Invalid("Stored seed is negative.".into()))?,
+                tick: u64::try_from(tick)
+                    .map_err(|_| StoreError::Invalid("Stored tick is negative.".into()))?,
                 state_version: row.try_get("state_version")?,
                 created_at: row.try_get("created_at")?,
                 updated_at: row.try_get("updated_at")?,
@@ -339,7 +341,8 @@ pub async fn list_events(
                 sequence: row.try_get("sequence")?,
                 event_id: row.try_get("event_id")?,
                 schema_version: row.try_get("schema_version")?,
-                tick: u64::try_from(tick).map_err(|_| StoreError::Invalid("Stored event tick is negative.".into()))?,
+                tick: u64::try_from(tick)
+                    .map_err(|_| StoreError::Invalid("Stored event tick is negative.".into()))?,
                 actor_id: row.try_get("actor_id")?,
                 cause_id: row.try_get("cause_id")?,
                 ruleset_version: row.try_get("ruleset_version")?,

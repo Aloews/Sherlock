@@ -23,7 +23,11 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(pool: PgPool, api_token: impl Into<Arc<str>>, actor_id: impl Into<Arc<str>>) -> Self {
+    pub fn new(
+        pool: PgPool,
+        api_token: impl Into<Arc<str>>,
+        actor_id: impl Into<Arc<str>>,
+    ) -> Self {
         Self {
             pool,
             api_token: api_token.into(),
@@ -62,13 +66,19 @@ pub enum ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "A valid Bearer token is required.".to_string()),
+            Self::Unauthorized => (
+                StatusCode::UNAUTHORIZED,
+                "A valid Bearer token is required.".to_string(),
+            ),
             Self::NotFound => (StatusCode::NOT_FOUND, "World not found.".to_string()),
             Self::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
             Self::Conflict(message) => (StatusCode::CONFLICT, message),
             Self::Internal(message) => {
                 tracing::error!(%message, "world API internal error");
-                (StatusCode::INTERNAL_SERVER_ERROR, "World API operation failed.".to_string())
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "World API operation failed.".to_string(),
+                )
             }
         };
         (status, Json(ErrorBody { error: message })).into_response()
@@ -161,7 +171,9 @@ fn idempotency_key(headers: &axum::http::HeaderMap) -> Result<&str, ApiError> {
     headers
         .get("idempotency-key")
         .and_then(|value| value.to_str().ok())
-        .ok_or_else(|| ApiError::BadRequest("Idempotency-Key header is required for every mutation.".into()))
+        .ok_or_else(|| {
+            ApiError::BadRequest("Idempotency-Key header is required for every mutation.".into())
+        })
 }
 
 async fn list_worlds(
@@ -283,8 +295,14 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/worlds", get(list_worlds).post(create_world))
         .route("/api/v1/worlds/{id}", get(get_world))
         .route("/api/v1/worlds/{id}/events", get(get_events))
-        .route("/api/v1/worlds/{id}/tick", axum::routing::post(advance_tick))
-        .route("/api/v1/worlds/{id}/trades", axum::routing::post(execute_trade))
+        .route(
+            "/api/v1/worlds/{id}/tick",
+            axum::routing::post(advance_tick),
+        )
+        .route(
+            "/api/v1/worlds/{id}/trades",
+            axum::routing::post(execute_trade),
+        )
         .route("/api/v1/worlds/{id}/verify-replay", get(verify_replay))
         .route_layer(middleware::from_fn_with_state(state.clone(), authenticate));
 

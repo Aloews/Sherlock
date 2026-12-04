@@ -1,7 +1,7 @@
 use axum::{
+    Router,
     body::Body,
     http::{Request, StatusCode, header},
-    Router,
 };
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -27,9 +27,7 @@ async fn call(
     if let Some(key) = idempotency_key {
         builder = builder.header("Idempotency-Key", key);
     }
-    let request = builder
-        .body(Body::from(body.to_string()))
-        .expect("request");
+    let request = builder.body(Body::from(body.to_string())).expect("request");
     let response = app.oneshot(request).await.expect("router response");
     let status = response.status();
     let bytes = response
@@ -50,7 +48,9 @@ async fn call(
 async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
     let database_url = std::env::var("DATABASE_URL")
         .expect("DATABASE_URL must be supplied by the PostgreSQL CI service");
-    let pool = connect_pool(&database_url).await.expect("PostgreSQL connection");
+    let pool = connect_pool(&database_url)
+        .await
+        .expect("PostgreSQL connection");
     MIGRATOR.run(&pool).await.expect("world migrations");
     let app = router(AppState::new(pool.clone(), API_TOKEN, "ci-operator"));
 
@@ -100,7 +100,10 @@ async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
     .await;
     assert_eq!(created_status, StatusCode::CREATED, "{created}");
     let world_id = created["id"].as_str().expect("world UUID").to_string();
-    assert_eq!(created["world"]["settlements"].as_object().unwrap().len(), 2);
+    assert_eq!(
+        created["world"]["settlements"].as_object().unwrap().len(),
+        2
+    );
 
     let (create_replay_status, create_replay) = call(
         app.clone(),
@@ -137,7 +140,10 @@ async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
     )
     .await;
     assert_eq!(tick_replay_status, StatusCode::OK);
-    assert_eq!(tick_replay, ticked, "a repeated tick command must not advance twice");
+    assert_eq!(
+        tick_replay, ticked,
+        "a repeated tick command must not advance twice"
+    );
 
     let trade = json!({
         "seller_id": 1,
@@ -156,9 +162,15 @@ async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
     )
     .await;
     assert_eq!(trade_status, StatusCode::OK, "{traded}");
-    assert_eq!(traded["world"]["settlements"]["1"]["inventory"]["timber"], 3);
+    assert_eq!(
+        traded["world"]["settlements"]["1"]["inventory"]["timber"],
+        3
+    );
     assert_eq!(traded["world"]["settlements"]["1"]["treasury_balance"], 150);
-    assert_eq!(traded["world"]["settlements"]["2"]["inventory"]["timber"], 2);
+    assert_eq!(
+        traded["world"]["settlements"]["2"]["inventory"]["timber"],
+        2
+    );
     assert_eq!(traded["world"]["settlements"]["2"]["treasury_balance"], 450);
 
     let (trade_replay_status, trade_replay) = call(
@@ -171,7 +183,10 @@ async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
     )
     .await;
     assert_eq!(trade_replay_status, StatusCode::OK);
-    assert_eq!(trade_replay, traded, "a repeated trade must replay its receipt");
+    assert_eq!(
+        trade_replay, traded,
+        "a repeated trade must replay its receipt"
+    );
 
     let (conflict_status, _) = call(
         app.clone(),
@@ -182,7 +197,11 @@ async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
         API_TOKEN,
     )
     .await;
-    assert_eq!(conflict_status, StatusCode::CONFLICT, "one key cannot identify two different commands");
+    assert_eq!(
+        conflict_status,
+        StatusCode::CONFLICT,
+        "one key cannot identify two different commands"
+    );
 
     let (events_status, events) = call(
         app.clone(),
@@ -233,7 +252,10 @@ async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
     .await;
     assert_eq!(reload_status, StatusCode::OK);
     assert_eq!(reloaded["world"]["tick"], 1);
-    assert_eq!(reloaded["world"]["event_log"].as_array().unwrap().len(), events.as_array().unwrap().len());
+    assert_eq!(
+        reloaded["world"]["event_log"].as_array().unwrap().len(),
+        events.as_array().unwrap().len()
+    );
 
     let (unauthorized_status, _) = call(
         second_app.clone(),
@@ -256,7 +278,13 @@ async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
     )
     .await;
     assert_eq!(list_status, StatusCode::OK);
-    assert!(listed.as_array().unwrap().iter().any(|world| world["id"] == world_id));
+    assert!(
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|world| world["id"] == world_id)
+    );
 
     pool.close().await;
     second_pool.close().await;
