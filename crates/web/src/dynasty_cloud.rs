@@ -1826,10 +1826,10 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                                     </div>
                                 </div>
                                 <div class="dynasty-cloud-player-list">{player_cards}</div>
-                            }
+                            }.into_any()
                         }).unwrap_or_else(|| view! {
                             <p class="dynasty-cloud-empty">"Состав появится после подключения облачной кампании."</p>
-                        })}
+                        }.into_any())}
                     </section>
                     {move || if detail.campaign.status == "succession_pending" {
                         view! {

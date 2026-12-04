@@ -140,9 +140,16 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
         None,
     )
     .await;
-    assert_eq!(squad_status, StatusCode::OK, "the owner must be able to read the persisted squad");
+    assert_eq!(
+        squad_status,
+        StatusCode::OK,
+        "the owner must be able to read the persisted squad"
+    );
     let squad_players = squad["players"].as_array().expect("campaign players");
-    assert!(squad_players.len() >= 18, "the controlled club should have a real squad");
+    assert!(
+        squad_players.len() >= 18,
+        "the controlled club should have a real squad"
+    );
 
     let mut starter_ids = Vec::<String>::new();
     for (position, required) in [
@@ -197,7 +204,11 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
         Some(lineup_body.clone()),
     )
     .await;
-    assert_eq!(lineup_status, StatusCode::OK, "valid lineup must commit transactionally: {lineup_saved}");
+    assert_eq!(
+        lineup_status,
+        StatusCode::OK,
+        "valid lineup must commit transactionally: {lineup_saved}"
+    );
     assert_eq!(lineup_saved["starters_saved"], 11);
     let (lineup_replay_status, lineup_replay) = call(
         app.clone(),
@@ -208,7 +219,10 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     )
     .await;
     assert_eq!(lineup_replay_status, StatusCode::OK);
-    assert_eq!(lineup_replay, lineup_saved, "a repeated lineup command must replay its stored receipt");
+    assert_eq!(
+        lineup_replay, lineup_saved,
+        "a repeated lineup command must replay its stored receipt"
+    );
 
     let mut expected_starters = lineup_body["starter_ids"]
         .as_array()
@@ -248,8 +262,14 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
         .map(|value| value.as_str().unwrap().to_string())
         .collect::<Vec<_>>();
     actual_substitutes.sort();
-    assert_eq!(actual_starters, expected_starters, "the saved starting XI must reload from PostgreSQL");
-    assert_eq!(actual_substitutes, expected_substitutes, "the saved bench must reload from PostgreSQL");
+    assert_eq!(
+        actual_starters, expected_starters,
+        "the saved starting XI must reload from PostgreSQL"
+    );
+    assert_eq!(
+        actual_substitutes, expected_substitutes,
+        "the saved bench must reload from PostgreSQL"
+    );
 
     let training_player_id = squad_players
         .iter()
@@ -270,7 +290,11 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
         Some(training_body.clone()),
     )
     .await;
-    assert_eq!(training_status, StatusCode::OK, "a valid training plan must commit: {training_saved}");
+    assert_eq!(
+        training_status,
+        StatusCode::OK,
+        "a valid training plan must commit: {training_saved}"
+    );
     assert_eq!(training_saved["assigned_players"], 1);
     let (training_replay_status, training_replay) = call(
         app.clone(),
@@ -281,7 +305,10 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     )
     .await;
     assert_eq!(training_replay_status, StatusCode::OK);
-    assert_eq!(training_replay, training_saved, "a repeated training command must replay its receipt");
+    assert_eq!(
+        training_replay, training_saved,
+        "a repeated training command must replay its receipt"
+    );
 
     let (trained_squad_status, trained_squad) = call(
         app.clone(),
