@@ -58,6 +58,11 @@ pub struct World {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WorldEvent {
+    SettlementFounded {
+        settlement_id: EntityId,
+        name: String,
+        population: u64,
+    },
     WorldAdvanced {
         tick: Tick,
     },
@@ -160,7 +165,13 @@ impl World {
                 });
             }
         }
+        let event = WorldEvent::SettlementFounded {
+            settlement_id: settlement.id,
+            name: settlement.name.clone(),
+            population: settlement.population,
+        };
         self.settlements.insert(settlement.id, settlement);
+        self.event_log.push(event);
         Ok(())
     }
 

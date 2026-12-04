@@ -1,21 +1,7 @@
-use axum::{Json, Router, routing::get};
-use serde::Serialize;
 use std::{env, net::SocketAddr};
+
+use sherlock_api::{AppState, MIGRATOR, connect_pool, router};
 use tokio::net::TcpListener;
-use tower_http::trace::TraceLayer;
-
-#[derive(Serialize)]
-struct HealthResponse {
-    status: &'static str,
-    service: &'static str,
-}
-
-async fn health() -> Json<HealthResponse> {
-    Json(HealthResponse {
-        status: "ok",
-        service: "sherlock-api",
-    })
-}
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -25,29 +11,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
-    let app = Router::new()
-        .route("/healthz", get(health))
-        .layer(TraceLayer::new_for_http());
+    let database_url = env::var("DATABASE_URL")
+        .map_err(|_| "DATABASE_URL is required for the persistent world API")?;
+    let api_token = env::var("SHERLOCK_WORLD_API_TOKEN")
+        .map_err(|_| "SHERLOCK_WORLD_API_TOKEN is required; world mutations are never anonymous")?;
+    let actor_id = env::var("SHERLOCK_WORLD_ACTOR_ID")
+        .unwrap_or_else(|_| "world-operator".to_string());
+    let pool = connect_pool(&database_url).await?;
 
+    if env::var("SHERLOCK_WORLD_RUN_MIGRATIONS")
+        .is_ok_and(|value| value.eq_ignore_ascii_case("true"))
+    {
+        MIGRATOR.run(&pool).await?;
+    }
+
+    let state = AppState::new(pool, api_token, actor_id);
     let address: SocketAddr = env::var("SHERLOCK_BIND")
         .unwrap_or_else(|_| "0.0.0.0:8080".into())
         .parse()?;
 
     let listener = TcpListener::bind(address).await?;
-    tracing::info!(%address, "Sherlock API listening");
-    axum::serve(listener, app).await?;
+    tracing::info!(%address, "Sherlock world API listening");
+    axum::serve(listener, router(state)).await?;
 
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn health_endpoint_returns_service_identity() {
-        let response = health().await.0;
-        assert_eq!(response.status, "ok");
-        assert_eq!(response.service, "sherlock-api");
-    }
 }
