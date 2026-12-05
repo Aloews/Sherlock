@@ -299,3 +299,722 @@ h1, h2, p { margin-top: 0; }
   .setup-panel { padding: 20px; }
   .match-meta { gap: 22px; flex-wrap: wrap; }
 }
+
+/* Route layout: only the selected screen is visible. */
+.mode-hidden,
+.route-hidden {
+  display: none !important;
+}
+
+.route-home,
+.route-feature {
+  position: relative;
+  z-index: 1;
+  width: min(1240px, calc(100% - 72px));
+  margin: 0 auto;
+  padding: 56px 0 72px;
+}
+
+.dynasty-content {
+  display: none;
+  position: relative;
+  z-index: 1;
+  width: min(1240px, calc(100% - 72px));
+  margin: 0 auto;
+  padding: 48px 0 60px;
+}
+.dynasty-content.mode-visible { display: block; }
+
+/* Primary navigation */
+.primary-navigation {
+  position: relative;
+  z-index: 2;
+  width: min(1240px, calc(100% - 72px));
+  min-height: 54px;
+  margin: 0 auto;
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  border-bottom: 1px solid rgba(43, 48, 37, .16);
+}
+.primary-navigation a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 15px;
+  color: #77786b;
+  text-decoration: none;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  transition: color .16s ease, background .16s ease;
+}
+.primary-navigation a:hover {
+  color: #303b2e;
+  background: rgba(255,255,255,.25);
+}
+.primary-navigation a.active {
+  color: #303b2e;
+}
+.primary-navigation a.active::after {
+  content: "";
+  position: absolute;
+  left: 15px;
+  right: 15px;
+  bottom: -1px;
+  height: 2px;
+  background: #66745a;
+}
+.primary-navigation a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 2px solid #a46147;
+  outline-offset: 3px;
+}
+
+.route-home,
+.route-feature,
+.dynasty-content,
+.main-content {
+  min-width: 0;
+}
+.route-home { display: block; }
+.route-feature { min-height: 52vh; }
+.footer {
+  position: relative;
+  z-index: 1;
+  width: min(1240px, calc(100% - 72px));
+  min-height: 54px;
+  margin: 0 auto;
+  padding: 16px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 1px solid rgba(43, 48, 37, .16);
+  color: #8a877a;
+}
+
+/* Dynasty workspace */
+.dynasty-shell {
+  width: 100%;
+  color: #252b22;
+}
+.dynasty-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 30px;
+}
+.dynasty-kicker {
+  margin-bottom: 12px;
+  color: #a46147;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .16em;
+}
+.dynasty-heading h1 {
+  margin: 0 0 10px;
+  color: #242a21;
+  font: 600 clamp(38px, 5vw, 64px)/1.02 "Playfair Display", Georgia, serif;
+  letter-spacing: -.05em;
+}
+.dynasty-heading h1 span { color: #637255; font-style: italic; }
+.dynasty-heading p {
+  max-width: 650px;
+  margin: 0;
+  color: #77786b;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.dynasty-season-badge {
+  flex: 0 0 auto;
+  min-width: 104px;
+  padding: 13px 17px;
+  border: 1px solid rgba(43, 48, 37, .17);
+  background: rgba(250, 247, 239, .72);
+  text-align: center;
+}
+.dynasty-season-badge span,
+.dynasty-stat-card > span {
+  display: block;
+  color: #828071;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .13em;
+}
+.dynasty-season-badge strong {
+  display: block;
+  margin-top: 4px;
+  color: #53644b;
+  font: 600 28px "Playfair Display", Georgia, serif;
+}
+.dynasty-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 20px;
+  padding: 13px 16px;
+  border: 1px solid rgba(83, 100, 75, .2);
+  background: rgba(83, 100, 75, .08);
+  color: #47543e;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.dynasty-notice button {
+  flex: 0 0 auto;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 19px;
+  line-height: 1;
+}
+.dynasty-setup,
+.dynasty-panel {
+  border: 1px solid rgba(43, 48, 37, .16);
+  background: rgba(250, 247, 239, .82);
+  box-shadow: 0 12px 32px rgba(45, 42, 33, .035);
+}
+.dynasty-setup {
+  width: min(920px, 100%);
+  margin: 8px auto 0;
+  padding: clamp(22px, 4vw, 42px);
+}
+.dynasty-panel-title,
+.dynasty-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+.dynasty-panel-title {
+  justify-content: flex-start;
+  margin-bottom: 28px;
+}
+.dynasty-panel-title > span {
+  color: #a46147;
+  font: 600 24px "Playfair Display", Georgia, serif;
+}
+.dynasty-panel-title h2,
+.dynasty-section-heading h2 {
+  margin: 0;
+  color: #2b3127;
+  font: 600 22px/1.2 "Playfair Display", Georgia, serif;
+}
+.dynasty-panel-title p {
+  margin: 5px 0 0;
+  color: #858273;
+  font-size: 11px;
+}
+.dynasty-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 17px;
+}
+.dynasty-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.dynasty-field > span,
+.dynasty-inline-field > span {
+  color: #817e70;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .13em;
+}
+.dynasty-field input,
+.dynasty-field select,
+.dynasty-inline-field select {
+  width: 100%;
+  min-width: 0;
+  min-height: 45px;
+  padding: 0 12px;
+  border: 1px solid rgba(43, 48, 37, .19);
+  border-radius: 2px;
+  background: #f9f6ee;
+  color: #252b22;
+}
+.dynasty-field input:focus,
+.dynasty-field select:focus,
+.dynasty-inline-field select:focus {
+  border-color: #69775b;
+  outline: 2px solid rgba(105,119,91,.12);
+}
+.dynasty-start-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 28px 0 22px;
+  padding: 19px 0;
+  border-top: 1px solid rgba(43, 48, 37, .14);
+  border-bottom: 1px solid rgba(43, 48, 37, .14);
+}
+.dynasty-start-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dynasty-start-summary strong {
+  color: #30372b;
+  font: 600 24px "Playfair Display", Georgia, serif;
+}
+.dynasty-start-summary span {
+  color: #898575;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .09em;
+  line-height: 1.4;
+}
+.dynasty-primary,
+.dynasty-secondary {
+  min-height: 46px;
+  border: 1px solid #53644b;
+  border-radius: 2px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  background: #53644b;
+  color: #f7f2e7;
+  font-size: 12px;
+  font-weight: 700;
+  transition: background .16s ease, transform .16s ease;
+}
+.dynasty-primary:hover,
+.dynasty-secondary:hover {
+  background: #40513a;
+  transform: translateY(-1px);
+}
+.dynasty-setup > .dynasty-primary { width: 100%; }
+.dynasty-primary span { font-size: 18px; font-weight: 400; }
+.dynasty-secondary {
+  min-height: 40px;
+  justify-content: center;
+  background: transparent;
+  color: #53644b;
+}
+.dynasty-secondary:hover { color: #f7f2e7; }
+.dynasty-footnote,
+.dynasty-hint {
+  color: #898575;
+  font-size: 10px;
+  line-height: 1.7;
+}
+.dynasty-footnote { margin: 16px 0 0; }
+.dynasty-hint { margin: 0 0 18px; }
+
+.dynasty-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 22px;
+}
+.dynasty-stat-card {
+  min-width: 0;
+  padding: 17px 18px;
+  border: 1px solid rgba(43, 48, 37, .15);
+  background: rgba(250, 247, 239, .78);
+}
+.dynasty-stat-card strong {
+  display: block;
+  overflow-wrap: anywhere;
+  margin: 9px 0 5px;
+  color: #30372b;
+  font: 600 clamp(19px, 2vw, 27px)/1.15 "Playfair Display", Georgia, serif;
+}
+.dynasty-stat-card small {
+  color: #858273;
+  font-size: 10px;
+  line-height: 1.45;
+}
+.dynasty-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  margin-bottom: 18px;
+  overflow-x: auto;
+  border-bottom: 1px solid rgba(43, 48, 37, .17);
+  scrollbar-width: thin;
+}
+.dynasty-tabs button {
+  flex: 0 0 auto;
+  min-height: 46px;
+  padding: 0 17px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #858273;
+  font-size: 11px;
+  font-weight: 600;
+}
+.dynasty-tabs button:hover { color: #303b2e; background: rgba(255,255,255,.25); }
+.dynasty-tabs button.active {
+  border-bottom-color: #66745a;
+  color: #303b2e;
+}
+.dynasty-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr);
+  align-items: start;
+  gap: 18px;
+}
+.dynasty-column {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.dynasty-panel {
+  min-width: 0;
+  padding: clamp(18px, 2.5vw, 26px);
+}
+.dynasty-section-heading {
+  margin-bottom: 19px;
+}
+.dynasty-section-heading > div > span {
+  display: block;
+  margin-bottom: 6px;
+  color: #a46147;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .14em;
+}
+.dynasty-section-heading h2 { font-size: 20px; }
+.dynasty-inline-field {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.dynasty-inline-field select {
+  width: auto;
+  min-height: 36px;
+  padding: 0 28px 0 10px;
+  font-size: 11px;
+}
+.dynasty-roster {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dynasty-player-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) minmax(105px, auto) auto;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 13px;
+  border: 1px solid rgba(43, 48, 37, .12);
+  background: rgba(255,255,255,.28);
+}
+.dynasty-player-rating {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(83, 100, 75, .28);
+  border-radius: 50%;
+  background: rgba(83, 100, 75, .08);
+  color: #53644b;
+  font: 600 15px "Playfair Display", Georgia, serif;
+}
+.dynasty-player-main,
+.dynasty-player-career {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.dynasty-player-main strong,
+.dynasty-player-career strong {
+  color: #30372b;
+  font-size: 12px;
+}
+.dynasty-player-main span,
+.dynasty-player-career span {
+  color: #858273;
+  font-size: 9px;
+  line-height: 1.5;
+}
+.dynasty-player-career { text-align: right; }
+.dynasty-mini-button {
+  min-height: 33px;
+  max-width: 180px;
+  padding: 6px 10px;
+  border: 1px solid rgba(83, 100, 75, .34);
+  border-radius: 2px;
+  background: transparent;
+  color: #53644b;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.dynasty-mini-button:hover:not(:disabled) {
+  background: rgba(83, 100, 75, .1);
+}
+.dynasty-mini-button:disabled,
+.dynasty-primary:disabled,
+.dynasty-secondary:disabled {
+  cursor: not-allowed;
+  opacity: .42;
+  transform: none;
+}
+.dynasty-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.dynasty-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: #626456;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.dynasty-table th {
+  padding: 10px 8px;
+  border-bottom: 1px solid rgba(43, 48, 37, .16);
+  color: #8a877a;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .09em;
+  text-align: left;
+}
+.dynasty-table td {
+  padding: 11px 8px;
+  border-bottom: 1px solid rgba(43, 48, 37, .09);
+}
+.dynasty-table tr:last-child td { border-bottom: 0; }
+.dynasty-table .dynasty-own-row td {
+  background: rgba(83, 100, 75, .09);
+  color: #303b2e;
+  font-weight: 700;
+}
+.dynasty-fixtures {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 18px;
+}
+.dynasty-fixture {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  border: 1px solid rgba(43, 48, 37, .11);
+  background: rgba(255,255,255,.25);
+  color: #626456;
+  font-size: 10px;
+}
+.dynasty-fixture span:last-child { text-align: right; }
+.dynasty-fixture strong {
+  color: #30372b;
+  font: 600 13px "Playfair Display", Georgia, serif;
+  white-space: nowrap;
+}
+.dynasty-ledger {
+  display: flex;
+  flex-direction: column;
+}
+.dynasty-ledger-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(43, 48, 37, .1);
+  color: #77786b;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.dynasty-ledger-row:last-child { border-bottom: 0; }
+.dynasty-ledger-row strong {
+  flex: 0 0 auto;
+  color: #53644b;
+  font-size: 10px;
+}
+.dynasty-ledger-row strong.negative { color: #a46147; }
+.dynasty-family-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 20px;
+  border: 1px solid rgba(83, 100, 75, .2);
+  background: rgba(83, 100, 75, .07);
+}
+.dynasty-family-card > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dynasty-family-card span,
+.dynasty-family-card small {
+  color: #858273;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .1em;
+}
+.dynasty-family-card strong {
+  color: #30372b;
+  font: 600 21px "Playfair Display", Georgia, serif;
+}
+.dynasty-family-mark {
+  color: #66745a;
+  font: 600 42px "Playfair Display", Georgia, serif;
+}
+.dynasty-heirs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 16px 0;
+}
+.dynasty-heir-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 12px;
+  border: 1px solid rgba(43, 48, 37, .11);
+}
+.dynasty-heir-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dynasty-heir-row strong { color: #30372b; font-size: 11px; }
+.dynasty-heir-row span { color: #858273; font-size: 9px; }
+.dynasty-heir-form { margin: 18px 0 12px; }
+.dynasty-events {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.dynasty-events article {
+  padding: 13px 0;
+  border-bottom: 1px solid rgba(43, 48, 37, .1);
+}
+.dynasty-events article:first-child { padding-top: 0; }
+.dynasty-events article:last-child { border-bottom: 0; }
+.dynasty-events article > span {
+  display: block;
+  margin-bottom: 5px;
+  color: #a46147;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .1em;
+}
+.dynasty-events article strong { color: #30372b; font-size: 11px; }
+.dynasty-events article p {
+  margin: 5px 0 0;
+  color: #858273;
+  font-size: 10px;
+  line-height: 1.55;
+}
+.dynasty-upgrade-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(43, 48, 37, .12);
+  color: #77786b;
+  font-size: 10px;
+}
+.dynasty-bottom-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 22px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(43, 48, 37, .14);
+  color: #898575;
+  font-size: 9px;
+}
+.dynasty-bottom-actions button {
+  padding: 7px 0;
+  border: 0;
+  background: transparent;
+  color: #a46147;
+  font-size: 9px;
+  font-weight: 700;
+}
+.dynasty-bottom-actions button:hover { text-decoration: underline; }
+
+/* Compact screens */
+@media (max-width: 980px) {
+  .dynasty-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dynasty-two-col { grid-template-columns: 1fr; }
+  .dynasty-player-row { grid-template-columns: 42px minmax(0, 1fr) minmax(95px, auto); }
+  .dynasty-player-row > .dynasty-mini-button { grid-column: 2 / -1; justify-self: end; }
+}
+
+@media (max-width: 760px) {
+  .topbar,
+  .primary-navigation,
+  .route-home,
+  .route-feature,
+  .main-content,
+  .dynasty-content,
+  .footer {
+    width: min(100% - 36px, 620px);
+  }
+  .primary-navigation {
+    min-height: 48px;
+    gap: 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .primary-navigation a { padding: 0 12px; font-size: 10px; }
+  .primary-navigation a.active::after { left: 12px; right: 12px; }
+  .route-home,
+  .route-feature { padding: 34px 0 48px; }
+  .main-content { padding: 34px 0 48px; }
+  .dynasty-content { padding: 34px 0 44px; }
+  .dynasty-heading { align-items: flex-start; }
+  .dynasty-season-badge { min-width: 76px; padding: 10px; }
+  .dynasty-season-badge strong { font-size: 23px; }
+  .dynasty-start-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 17px; }
+  .dynasty-form-grid { grid-template-columns: 1fr; }
+  .dynasty-tabs button { padding: 0 13px; }
+  .dynasty-player-row {
+    grid-template-columns: 38px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .dynasty-player-career {
+    grid-column: 2;
+    text-align: left;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+  }
+  .dynasty-player-row > .dynasty-mini-button {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .dynasty-fixture { gap: 6px; padding: 10px 8px; font-size: 9px; }
+  .dynasty-panel { padding: 17px 14px; }
+  .dynasty-bottom-actions { align-items: flex-start; flex-direction: column; }
+  .footer { min-height: 50px; font-size: 8px; }
+}
+
+@media (max-width: 420px) {
+  .dynasty-heading h1 { font-size: 36px; }
+  .dynasty-heading p { max-width: 235px; font-size: 11px; }
+  .dynasty-overview-grid { gap: 8px; }
+  .dynasty-stat-card { padding: 12px; }
+  .dynasty-stat-card strong { font-size: 18px; }
+  .dynasty-fixture { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); font-size: 8px; }
+  .dynasty-fixture strong { font-size: 11px; }
+  .dynasty-inline-field { align-items: flex-start; flex-direction: column; }
+}
+
