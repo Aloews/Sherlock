@@ -158,7 +158,9 @@ fn linear_solve(mut matrix: Vec<Vec<f64>>, mut rhs: Vec<f64>) -> Result<Vec<f64>
         rhs.swap(column, pivot);
 
         let divisor = matrix[column][column];
-        for j in column..n { matrix[column][j] /= divisor; }
+        for value in matrix[column].iter_mut().skip(column) {
+            *value /= divisor;
+        }
         rhs[column] /= divisor;
 
         for row in 0..n {
@@ -186,7 +188,9 @@ fn fit_ridge(rows: &[ForecastInput], lambda: f64) -> Result<Vec<Vec<f64>>, Strin
             targets[i][outcome.index()] += x[i];
         }
     }
-    for i in 1..FEATURES { gram[i][i] += lambda; } // do not penalize intercept
+    for (i, row) in gram.iter_mut().enumerate().skip(1) {
+        row[i] += lambda;
+    } // do not penalize intercept
     let mut weights = vec![vec![0.0; 3]; FEATURES];
     for class in 0..3 {
         let rhs = targets.iter().map(|row| row[class]).collect();

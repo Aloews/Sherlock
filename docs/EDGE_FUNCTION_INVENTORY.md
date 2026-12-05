@@ -58,3 +58,21 @@ SoccerWiki has 77,199 player rows: 20,570 linked rows whose detail page has been
 4. Keep secrets in the API/runtime secret store. The Edge Function source scan above does not show a `JUICE_API_KEY` reference; the Rust API proxy reads that key server-side. The connected tools do not expose secret values, so actual runtime presence still requires a server-side health check.
 5. The Rust API must expose Juice generation status and HTML retrieval without leaking the bearer key. Juice's official API contract is documented at https://tryjuice.ai/platform/docs/generations and its quick start at https://tryjuice.ai/platform/docs/quick-start.
 6. Do not remove any live function or alter production schema as part of this port until replacement behavior, RLS and rollback are verified.
+
+## Existing scheduled collectors and workers
+
+The legacy automation is split between active Supabase pg_cron jobs and GitHub Actions. A read-only `cron.job` inspection found 28 active Postgres-scheduled jobs; none directly runs the profile-backfill worker. The profile queue is scheduled by GitHub Actions and must be retained or migrated with equivalent semantics.
+
+| GitHub workflow | UTC schedule | Role |
+|---|---|---|
+| `soccerwiki-roster-refresh` | `10 0 * * *` | Daily SoccerWiki squad crawl (70-minute bound) followed by player detail crawl (30-minute bound); concurrency serialized |
+| `profile-backfill-queue` | `17 */4 * * *` | Enqueue gaps and process bounded profile jobs; also triggered on completion of SoccerWiki roster refresh |
+| `player-profile-data` | `0 11 * * *`, `0 3,19 * * *` | Source parser tests, SoccerWiki link/rating/photo work, Transfermarkt stats and player-photo pipeline |
+| `player-market-value-refresh` | `0 7 * * *` | Dated Transfermarkt market value and youth market watch |
+| `player-stats` | `40 4 * * *` | Per-match player statistics |
+| `espn-results-refresh` | `0 4 * * *` | Independent ESPN score/stat refresh |
+| `forecast` | `40 5 * * *` | Forecast training/picking/evaluation cycle |
+| `multimarket-odds-collection` | `20 7 * * *` | Daily quota-guarded odds collection through `football-odds` |
+| `local-ai-queue-worker` | `*/5 * * * *` | Local AI content/deck job worker |
+
+The profile-backfill queue's successful GitHub Actions run at 2026-12-05 08:33 UTC completed its bounded batch. The current `player-profile-data` scheduled run at 2026-12-05 11:27 UTC had passed all source parser/regression tests and completed its SoccerWiki link/rating and player-detail-photo steps; its verified photo backfill step was still running when inspected. This is separate from the Rust PR CI status.

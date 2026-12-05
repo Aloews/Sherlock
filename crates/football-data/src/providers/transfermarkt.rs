@@ -106,6 +106,34 @@ fn valid_portrait_url(value: &str) -> Option<String> {
     Some(url)
 }
 
+fn has_profile_content(html: &str) -> bool {
+    let lower = html.to_ascii_lowercase();
+    [
+        "data-header__market-value-wrapper",
+        "data-header__profile-container",
+        "data-header__profile-image",
+        "databild",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+fn looks_like_challenge(html: &str) -> bool {
+    let lower = html.to_ascii_lowercase();
+    [
+        "captcha",
+        "just_a_moment",
+        "verify you are human",
+        "checking your browser",
+        "enable javascript and then reload",
+        "access denied",
+        "too many requests",
+        "robot check",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
 pub fn parse_portrait_url(html: &str) -> Option<String> {
     let document = Html::parse_document(html);
     let metas = Selector::parse("meta[property='og:image'], meta[name='twitter:image'], meta[name='twitter:image:src']").ok()?;
@@ -252,6 +280,9 @@ impl TransfermarktClient {
         if response.status() == StatusCode::NOT_FOUND { return Ok(None); }
         if !response.status().is_success() { return Err(format!("Transfermarkt profile returned HTTP {}", response.status())); }
         let html = response.text().await.map_err(|e| e.to_string())?;
+        if looks_like_challenge(&html) || !has_profile_content(&html) {
+            return Err("Transfermarkt returned an interstitial or non-profile HTML page; keep the backfill job retryable".into());
+        }
         Ok(parse_portrait_url(&html))
     }
 }
@@ -299,6 +330,15 @@ mod tests {
         let value = parse_market_value_history(&payload).unwrap().unwrap();
         assert_eq!(value.value_eur, 1_200_000);
         assert_eq!(value.valued_at, "2026-02-01");
+    }
+
+    #[test]
+    fn transfermarkt_interstitial_is_not_treated_as_a_no_photo_profile() {
+        let html = "<html><title>Just a moment</title><body>Checking your browser</body></html>";
+        assert!(looks_like_challenge(html));
+        assert!(!has_profile_content(html));
+        assert!(!has_profile_content("<html><body></body></html>"));
+        assert!(has_profile_content("<div data-header__profile-container></div>"));
     }
 
     #[test]
