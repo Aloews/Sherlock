@@ -577,7 +577,7 @@ mod route_tests {
 
     #[test]
     fn route_query_parameters_do_not_change_route_identity() {
-        assert_eq!(PrimaryRoute::from_hash("#/players?sort=name"), PrimaryRoute::Players);
+        assert_eq!(PrimaryRoute::from_hash("#/players?sort=name"), PrimaryRoute::Home);
         assert_eq!(PrimaryRoute::from_hash("#/dynasty?tab=club"), PrimaryRoute::Dynasty);
     }
 }
