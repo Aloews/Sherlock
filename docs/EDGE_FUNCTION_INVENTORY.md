@@ -81,9 +81,10 @@ The profile-backfill queue's successful GitHub Actions run at 2026-12-05 08:33 U
 ## Transfermarkt profile queue hotfix (2026-12-05)
 
 Applied additive migrations:
-- `profile_backfill_transfermarkt_circuit_breaker`
-- `profile_backfill_circuit_cooldown_guard`
+- `20261205134153_profile_backfill_transfermarkt_circuit_breaker`
+- `20261205134257_profile_backfill_circuit_cooldown_guard`
+- `20261205135005_profile_backfill_retry_provider_failures`
 
-The live provider circuit is paused until **2026-12-06 01:42:57 UTC**. New `photo_tm` claims are suppressed while the circuit is open; other source task types remain eligible. Already leased jobs do not extend an existing cooldown. After the cooldown expires, the claim RPC allows one Transfermarkt probe in each claim batch; a valid profile shell resets the circuit even when that individual player has no portrait. HTTP 403/429, empty 202, 5xx, challenge pages, and transient transport failures keep the job retryable and extend the circuit only after the current cooldown has elapsed.
+The live provider circuit is paused until **2026-12-06 01:42:57 UTC**. New `photo_tm` claims are suppressed while the circuit is open; other source task types remain eligible. Already leased jobs do not extend an existing cooldown. After the cooldown expires, the claim RPC allows at most one Transfermarkt probe in each claim batch; a valid profile shell resets the circuit even when that individual player has no portrait. HTTP 403/429, empty 202, 5xx, challenge pages, and transient transport failures keep the job retryable and extend the circuit only after the current cooldown has elapsed.
 
-Live queue snapshot after in-flight jobs settled: 6,722 pending, 1,009 failed, 54 no_data, 3,066 succeeded for `photo_tm`. Existing failed jobs were intentionally not mass-reset; the queue must not retry a provider-wide outage as 1,009 simultaneous requests. Pending and failed records are preserved with their attempt/audit history.
+A separate migration preserved all 1,009 exhausted job errors in `provider_previous_error`, increased each job's retry budget by three attempts without resetting its existing attempt counter, and moved them back to `pending` while the circuit was open. Live `photo_tm` queue snapshot: 7,731 pending (including the 1,009 audit-preserved retries), 0 running, 0 failed, 54 no_data, 3,066 succeeded. The pending Transfermarkt jobs cannot run until the cooldown expires.

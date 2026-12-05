@@ -35,12 +35,13 @@ The old project already contains tested Python collectors and Supabase SQL/RPC l
 
 ## Queue safety hotfix applied to the connected Supabase project (2026-12-05)
 
-Two additive migrations are now in this Rust repository and have been applied to the connected Supabase project:
+Three additive migrations are now in this Rust repository and have been applied to the connected Supabase project:
 
-- `20261205000000_profile_backfill_transfermarkt_circuit_breaker.sql`: provider health table, source-specific claim pause, one Transfermarkt probe per claim batch, and status-aware provider reporting from the existing finish RPC.
-- `20261205001000_profile_backfill_circuit_cooldown_guard.sql`: prevents already leased jobs from extending an open cooldown and resets the initial pause to a bounded 12-hour window.
+- `20261205134153_profile_backfill_transfermarkt_circuit_breaker.sql`: provider health table, source-specific claim pause, one Transfermarkt probe per claim batch, and status-aware provider reporting from the existing finish RPC.
+- `20261205134257_profile_backfill_circuit_cooldown_guard.sql`: prevents already leased jobs from extending an open cooldown and resets the initial pause to a bounded 12-hour window.
+- `20261205135005_profile_backfill_retry_provider_failures.sql`: preserves the old provider error, safely requeues the 1,009 exhausted transient Transfermarkt jobs with three additional attempts, and ensures provider challenge/empty-response outcomes cannot be marked `no_data`.
 
-Live effect at verification: Transfermarkt circuit is open through **2026-12-06 01:42:57 UTC**. The database no longer issues new `photo_tm` claims during that window. Existing pending jobs are preserved; no status was reset and no job was falsely marked `no_data`. The queue snapshot after in-flight workers drained was 6,722 pending, 1,009 failed (955 empty HTTP 202, 52 HTTP 403, 2 HTTP 200 challenges), 54 `no_data`, and 3,066 succeeded. The no-data jobs remain valid per-player outcomes only when a real profile shell was returned.
+Live effect at verification: Transfermarkt circuit is open through **2026-12-06 01:42:57 UTC**. The database issues no new `photo_tm` claims during that window. The 1,009 exhausted transient jobs were moved back to `pending` with their original failure text preserved in `provider_previous_error`; existing attempt counters remain at 3 and the retry ceiling is now 6. The current queue snapshot is 7,731 pending, 0 running, 0 failed, 54 `no_data`, and 3,066 succeeded. All 1,009 retry jobs remain dormant until the cooldown expires. No job was falsely marked `no_data`. The no-data jobs remain valid per-player outcomes only when a real profile shell was returned.
 
 The compatibility RPC still serves the currently deployed queue worker. The full long-lived Rust profile-backfill worker and its scheduler remain an outstanding migration item; do not remove the legacy scheduled worker until the Rust worker passes the same tests and read-after-write checks.
 

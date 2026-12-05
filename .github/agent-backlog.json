@@ -50,7 +50,9 @@
         "Worker integration tests verify durable state across restart/reload.",
         "Provider HTTP 403/429, empty 202, 5xx, challenge, changed HTML layout and transport failures are distinct retryable outcomes; none is silently recorded as no_data.",
         "Provider-wide failures open an exponential bounded circuit; already leased jobs do not extend an active cooldown; a successful valid profile response resets the circuit.",
-        "The claim function limits each provider probe batch and preserves other sources' fair queue progress."
+        "The claim function limits each provider probe batch and preserves other sources' fair queue progress.",
+        "Expired Transfermarkt photo jobs retain prior error text in provider_previous_error, keep prior attempts, and receive only a bounded additional retry budget under an open source circuit.",
+        "The production queue preserves fair work for SoccerWiki/Wikidata/season-stat jobs while Transfermarkt is cooling down; no provider-wide HTTP outage is mislabeled no_data."
       ]
     },
     {
