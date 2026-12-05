@@ -1,0 +1,144 @@
+use reqwest::{Client, Method, StatusCode};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use std::sync::Arc;
+
+/// Server-side PostgREST client. The service key is never serialised or logged.
+#[derive(Clone)]
+pub(crate) struct SupabaseRest {
+    base_url: Arc<str>,
+    service_key: Arc<str>,
+    client: Client,
+}
+
+impl SupabaseRest {
+    pub(crate) fn new(base_url: &str, service_key: &str) -> Result<Self, String> {
+        let base_url = base_url.trim().trim_end_matches('/');
+        if !(base_url.starts_with("https://") || base_url.starts_with("http://"))
+            || service_key.trim().is_empty()
+        {
+            return Err("Supabase URL or service key is invalid".into());
+        }
+        let client = Client::builder()
+            .timeout(std::time::Duration::from_secs(90))
+            .pool_idle_timeout(std::time::Duration::from_secs(90))
+            .build()
+            .map_err(|error| format!("Supabase HTTP client setup failed: {error}"))?;
+        Ok(Self {
+            base_url: Arc::from(base_url),
+            service_key: Arc::from(service_key.trim()),
+            client,
+        })
+    }
+
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(String, String)],
+        body: Option<&Value>,
+        prefer: Option<&str>,
+    ) -> Result<Value, String> {
+        if path.is_empty()
+            || path.starts_with('/')
+            || path.contains("..")
+            || path.contains("://")
+        {
+            return Err("invalid PostgREST resource path".into());
+        }
+        let url = format!("{}/rest/v1/{path}", self.base_url);
+        let mut request = self.client
+            .request(method.clone(), url)
+            .header("apikey", self.service_key.as_ref())
+            .bearer_auth(self.service_key.as_ref())
+            .header(reqwest::header::ACCEPT, "application/json");
+        if !query.is_empty() {
+            request = request.query(query);
+        }
+        if let Some(prefer) = prefer {
+            request = request.header("Prefer", prefer);
+        }
+        if let Some(body) = body {
+            request = request
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .json(body);
+        }
+        let response = request.send().await
+            .map_err(|error| format!("PostgREST {method} {path} transport failure: {error}"))?;
+        let status = response.status();
+        let bytes = response.bytes().await
+            .map_err(|error| format!("PostgREST {method} {path} response read failure: {error}"))?;
+        if !status.is_success() {
+            let detail = String::from_utf8_lossy(&bytes)
+                .replace(self.service_key.as_ref(), "[REDACTED]");
+            return Err(format!(
+                "PostgREST {method} {path} returned HTTP {status}: {}",
+                detail.chars().take(1200).collect::<String>()
+            ));
+        }
+        if bytes.is_empty() || status == StatusCode::NO_CONTENT {
+            return Ok(Value::Null);
+        }
+        serde_json::from_slice(&bytes)
+            .map_err(|error| format!("PostgREST {method} {path} returned invalid JSON: {error}"))
+    }
+
+    pub(crate) async fn select<T: DeserializeOwned>(
+        &self,
+        table: &str,
+        query: &[(String, String)],
+    ) -> Result<Vec<T>, String> {
+        let value = self.send(Method::GET, table, query, None, None).await?;
+        serde_json::from_value(value)
+            .map_err(|error| format!("PostgREST {table} response shape is invalid: {error}"))
+    }
+
+    pub(crate) async fn rpc<T: DeserializeOwned>(
+        &self,
+        function: &str,
+        body: &Value,
+    ) -> Result<T, String> {
+        if !function.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return Err("invalid RPC name".into());
+        }
+        let value = self.send(
+            Method::POST,
+            &format!("rpc/{function}"),
+            &[],
+            Some(body),
+            Some("return=representation"),
+        ).await?;
+        serde_json::from_value(value)
+            .map_err(|error| format!("RPC {function} returned an invalid response: {error}"))
+    }
+
+    pub(crate) async fn patch(
+        &self,
+        table: &str,
+        query: &[(String, String)],
+        body: &Value,
+    ) -> Result<Value, String> {
+        self.send(
+            Method::PATCH,
+            table,
+            query,
+            Some(body),
+            Some("return=representation"),
+        ).await
+    }
+
+    pub(crate) async fn upsert(
+        &self,
+        table: &str,
+        query: &[(String, String)],
+        body: &Value,
+    ) -> Result<Value, String> {
+        self.send(
+            Method::POST,
+            table,
+            query,
+            Some(body),
+            Some("resolution=merge-duplicates,return=representation"),
+        ).await
+    }
+}
