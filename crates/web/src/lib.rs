@@ -125,8 +125,7 @@ fn HomePage() -> impl IntoView {
                     <path d="M266 51 l7 -7 m-2 12 l7 -7" stroke="#303b2e" stroke-width="1.5" stroke-linecap="round"/>
                 </svg>
                 <div class="editorial-copy">
-                    <div class="eyebrow"><span class="eyebrow-dot"></span>"SHERLOCK SCHOLES · FOOTBALL CULTURE"</div>
-                    <h1>"Футбол. "<span>"В деталях."</span></h1>
+                            <h1>"Футбол. "<span>"В деталях."</span></h1>
                     <p class="product-home-lead">"Футбольная эрудиция и управленческая карьера — два отдельных режима, каждый со своими правилами и игровыми данными."</p>
                 </div>
             </div>
@@ -143,10 +142,6 @@ fn HomePage() -> impl IntoView {
                     <span>"Клуб, состав, тренировки, финансы и наследование в отдельной вымышленной карьере."</span>
                     <span class="home-mode-action">"Открыть карьеру →"</span>
                 </a>
-            </div>
-            <div class="home-data-note">
-                <span class="home-data-dot"></span>
-                <div><strong>"Два самостоятельных режима"</strong><p>"Элиас — локальная командная игра. Династия — вымышленная карьерная симуляция с сохранением в браузере. Ни один режим не выдаёт игровые события за реальные футбольные результаты."</p></div>
             </div>
         </section>
     }
@@ -259,13 +254,6 @@ pub fn App() -> impl IntoView {
 
     view! {
         <main class="app-shell">
-            <header class="topbar">
-                <a class="brand" href="/" aria-label="Sherlock">
-                    <span class="brand-mark">"S"</span>
-                    <span class="brand-name">"SHERLOCK"</span>
-                </a>
-                <span class="topbar-tag">"FOOTBALL PLATFORM"</span>
-            </header>
 
             <PrimaryNavigation active_route=active_route/>
             <section class="route-home" class:route-hidden=move || active_route.get() != PrimaryRoute::Home>
@@ -534,10 +522,6 @@ pub fn App() -> impl IntoView {
             <section class="dynasty-content" class:mode-visible=move || active_route.get() == PrimaryRoute::Dynasty>
                 <DynastyApp/>
             </section>
-            <footer class="footer">
-                <span>"SHERLOCK"</span>
-                <span>"SHERLOCK FOOTBALL"</span>
-            </footer>
         </main>
     }
 }
