@@ -1018,3 +1018,65 @@ a:focus-visible {
   .dynasty-inline-field { align-items: flex-start; flex-direction: column; }
 }
 
+/* Completion states and the remaining match UI components */
+.dynasty-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+.setup-footnote {
+  margin: 15px 0 0;
+  color: #8a877a;
+  font-size: 10px;
+  line-height: 1.65;
+}
+.start-button { margin-top: 2px; }
+.loading-state {
+  width: min(650px, 100%);
+  margin: 0 auto;
+  padding: 48px 20px;
+  color: #77786b;
+  text-align: center;
+  font-size: 12px;
+}
+.final-score {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 25px 0 20px;
+}
+.final-score > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 19px 16px;
+  border: 1px solid rgba(43, 48, 37, .16);
+  background: rgba(250, 247, 239, .8);
+}
+.final-score > div > span {
+  overflow-wrap: anywhere;
+  color: #77786b;
+  font-size: 10px;
+  font-weight: 700;
+}
+.final-score > div > strong {
+  color: #30372b;
+  font: 600 32px/1 "Playfair Display", Georgia, serif;
+  font-variant-numeric: tabular-nums;
+}
+.final-score-large { margin: 28px 0 25px; }
+.final-score-large > div { padding: 24px 18px; }
+.final-score-large > div > strong { font-size: 44px; }
+.final-screen { width: min(600px, 100%); }
+.result-screen .winner-name { color: #53644b; font-weight: 700; }
+.result-orb.trophy { background: #a46147; color: #fff8eb; }
+
+@media (max-width: 420px) {
+  .final-score { gap: 8px; }
+  .final-score > div { padding: 15px 10px; }
+  .final-score > div > strong { font-size: 27px; }
+  .final-score-large > div > strong { font-size: 36px; }
+}
+
