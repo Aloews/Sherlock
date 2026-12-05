@@ -94,7 +94,7 @@ fn PrimaryNavigation(active_route: ReadSignal<PrimaryRoute>) -> impl IntoView {
                 aria-current=move || if active_route.get() == PrimaryRoute::Alias { "page" } else { "false" }>"Элиас"</a>
             <a href="#/dynasty" class:active=move || active_route.get() == PrimaryRoute::Dynasty
                 aria-current=move || if active_route.get() == PrimaryRoute::Dynasty { "page" } else { "false" }>"Династия"</a>
-        </nav>  </nav>
+        </nav>
     }
 }
 
@@ -144,7 +144,6 @@ fn HomePage() -> impl IntoView {
                     <span class="home-mode-action">"Открыть карьеру →"</span>
                 </a>
             </div>
-     </div>
             <div class="home-data-note">
                 <span class="home-data-dot"></span>
                 <div><strong>"Два самостоятельных режима"</strong><p>"Элиас — локальная командная игра. Династия — вымышленная карьерная симуляция с сохранением в браузере. Ни один режим не выдаёт игровые события за реальные футбольные результаты."</p></div>
