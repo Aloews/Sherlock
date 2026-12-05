@@ -50,14 +50,6 @@ fn random_seed() -> u64 {
 enum PrimaryRoute {
     Home,
     Alias,
-    Players,
-    Clubs,
-    Matches,
-    Statistics,
-    Forecasts,
-    Fantasy,
-    News,
-    AmateurFootball,
     Dynasty,
 }
 
@@ -73,14 +65,6 @@ impl PrimaryRoute {
             .unwrap_or("");
         match path {
             "alias" => Self::Alias,
-            "players" => Self::Players,
-            "clubs" => Self::Clubs,
-            "matches" => Self::Matches,
-            "statistics" => Self::Statistics,
-            "forecasts" => Self::Forecasts,
-            "fantasy" => Self::Fantasy,
-            "news" => Self::News,
-            "amateur" => Self::AmateurFootball,
             "dynasty" => Self::Dynasty,
             _ => Self::Home,
         }
@@ -108,25 +92,9 @@ fn PrimaryNavigation(active_route: ReadSignal<PrimaryRoute>) -> impl IntoView {
                 aria-current=move || if active_route.get() == PrimaryRoute::Home { "page" } else { "false" }>"Главная"</a>
             <a href="#/alias" class:active=move || active_route.get() == PrimaryRoute::Alias
                 aria-current=move || if active_route.get() == PrimaryRoute::Alias { "page" } else { "false" }>"Элиас"</a>
-            <a href="#/players" class:active=move || active_route.get() == PrimaryRoute::Players
-                aria-current=move || if active_route.get() == PrimaryRoute::Players { "page" } else { "false" }>"Игроки"</a>
-            <a href="#/clubs" class:active=move || active_route.get() == PrimaryRoute::Clubs
-                aria-current=move || if active_route.get() == PrimaryRoute::Clubs { "page" } else { "false" }>"Клубы"</a>
-            <a href="#/matches" class:active=move || active_route.get() == PrimaryRoute::Matches
-                aria-current=move || if active_route.get() == PrimaryRoute::Matches { "page" } else { "false" }>"Матчи"</a>
-            <a href="#/statistics" class:active=move || active_route.get() == PrimaryRoute::Statistics
-                aria-current=move || if active_route.get() == PrimaryRoute::Statistics { "page" } else { "false" }>"Статистика"</a>
-            <a href="#/forecasts" class:active=move || active_route.get() == PrimaryRoute::Forecasts
-                aria-current=move || if active_route.get() == PrimaryRoute::Forecasts { "page" } else { "false" }>"Прогнозы"</a>
-            <a href="#/fantasy" class:active=move || active_route.get() == PrimaryRoute::Fantasy
-                aria-current=move || if active_route.get() == PrimaryRoute::Fantasy { "page" } else { "false" }>"Фэнтези"</a>
-            <a href="#/news" class:active=move || active_route.get() == PrimaryRoute::News
-                aria-current=move || if active_route.get() == PrimaryRoute::News { "page" } else { "false" }>"Новости"</a>
-            <a href="#/amateur" class:active=move || active_route.get() == PrimaryRoute::AmateurFootball
-                aria-current=move || if active_route.get() == PrimaryRoute::AmateurFootball { "page" } else { "false" }>"Любительский"</a>
             <a href="#/dynasty" class:active=move || active_route.get() == PrimaryRoute::Dynasty
                 aria-current=move || if active_route.get() == PrimaryRoute::Dynasty { "page" } else { "false" }>"Династия"</a>
-        </nav>
+        </nav>  </nav>
     }
 }
 
@@ -159,107 +127,31 @@ fn HomePage() -> impl IntoView {
                 <div class="editorial-copy">
                     <div class="eyebrow"><span class="eyebrow-dot"></span>"SHERLOCK SCHOLES · FOOTBALL CULTURE"</div>
                     <h1>"Футбол. "<span>"В деталях."</span></h1>
-                    <p class="product-home-lead">"Игроки, клубы, матчи и истории — в одном пространстве. Факты отделены от оценок, а каждый источник данных прослеживается."</p>
+                    <p class="product-home-lead">"Футбольная эрудиция и управленческая карьера — два отдельных режима, каждый со своими правилами и игровыми данными."</p>
                 </div>
             </div>
             <div class="home-mode-grid">
-                <a class="home-mode-card" href="#/players">
-                    <span class="home-mode-kicker">"ИССЛЕДОВАНИЕ"</span>
-                    <strong>"Игроки и клубы"</strong>
-                    <span>"Профили, составы, карьера, рейтинги и трансферная история."</span>
-                    <span class="home-mode-action">"Открыть каталог →"</span>
-                </a>
-                <a class="home-mode-card" href="#/matches">
-                    <span class="home-mode-kicker">"АНАЛИТИКА"</span>
-                    <strong>"Матчи и прогнозы"</strong>
-                    <span>"Форма команд, результаты, модели и история точности."</span>
-                    <span class="home-mode-action">"Перейти к матчам →"</span>
-                </a>
                 <a class="home-mode-card" href="#/alias">
-                    <span class="home-mode-kicker">"ИГРОВОЙ РЕЖИМ"</span>
+                    <span class="home-mode-kicker">"КОМАНДНАЯ ИГРА"</span>
                     <strong>"Футбольный Элиас"</strong>
-                    <span>"Командная игра на футбольной эрудиции."</span>
+                    <span>"Четыре раунда, таймер, две команды и футбольная колода."</span>
                     <span class="home-mode-action">"Открыть игру →"</span>
                 </a>
                 <a class="home-mode-card" href="#/dynasty">
                     <span class="home-mode-kicker">"КАРЬЕРНЫЙ РЕЖИМ"</span>
                     <strong>"Футбольная династия"</strong>
-                    <span>"Управление клубом, составом, развитием и наследием."</span>
+                    <span>"Клуб, состав, тренировки, финансы и наследование в отдельной вымышленной карьере."</span>
                     <span class="home-mode-action">"Открыть карьеру →"</span>
                 </a>
             </div>
+     </div>
             <div class="home-data-note">
                 <span class="home-data-dot"></span>
-                <div><strong>"Проверяемое происхождение данных"</strong><p>"Реальные футбольные сведения не заменяются фиктивными примерами. Когда источник недоступен или значение неизвестно, интерфейс сообщает об этом прямо."</p></div>
+                <div><strong>"Два самостоятельных режима"</strong><p>"Элиас — локальная командная игра. Династия — вымышленная карьерная симуляция с сохранением в браузере. Ни один режим не выдаёт игровые события за реальные футбольные результаты."</p></div>
             </div>
         </section>
     }
 }
-
-#[component]
-fn FeatureUnavailablePage(
-    title: &'static str,
-    status: &'static str,
-    detail: &'static str,
-) -> impl IntoView {
-    view! {
-        <section class="feature-page">
-            <div class="eyebrow"><span class="eyebrow-dot"></span>"SHERLOCK / FOOTBALL"</div>
-            <h1>{title}</h1>
-            <div class="feature-status">
-                <span class="feature-status-mark"></span>
-                <strong>{status}</strong>
-            </div>
-            <p class="feature-detail">{detail}</p>
-            <div class="feature-data-contract">
-                <strong>"Правило данных"</strong>
-                <p>"Нет подтверждённого источника — нет выдуманных записей. Пустые, неизвестные и недоступные значения не превращаются в нули."</p>
-            </div>
-            <a class="feature-back-link" href="#/home">"← На главную"</a>
-        </section>
-    }
-}
-
-#[component]
-fn PlayersPage() -> impl IntoView {
-    view! { <FeatureUnavailablePage title="Игроки" status="Профили и статистика не подключены" detail="Каталог карточек Элиаса не является источником подтверждённых биографий, карьерных итогов или сезонной статистики игроков."/> }
-}
-
-#[component]
-fn ClubsPage() -> impl IntoView {
-    view! { <FeatureUnavailablePage title="Клубы" status="Реальные составы не подключены" detail="Нет подтверждённого серверного источника актуальных составов, контрактов, тренеров и рыночной стоимости клубов."/> }
-}
-
-#[component]
-fn MatchesPage() -> impl IntoView {
-    view! { <FeatureUnavailablePage title="Матчи" status="Результаты и календарь не подключены" detail="Вымышленные матчи карьеры «Династия» отделены от реальных матчей и не отображаются как футбольные результаты."/> }
-}
-
-#[component]
-fn StatisticsPage() -> impl IntoView {
-    view! { <FeatureUnavailablePage title="Статистика" status="Проверенная статистическая модель не подключена" detail="Карьерные, сезонные и матчевые показатели должны храниться раздельно. Неполные данные не выдаются за полную статистику."/> }
-}
-
-#[component]
-fn ForecastsPage() -> impl IntoView {
-    view! { <FeatureUnavailablePage title="Прогнозы" status="Калиброванные прогнозы не подключены" detail="Вероятности, история прогнозов и качество моделей не публикуются без проверенных входных данных и измеренных результатов."/> }
-}
-
-#[component]
-fn FantasyPage() -> impl IntoView {
-    view! { <FeatureUnavailablePage title="Фэнтези" status="Составы и подсчёт очков не подключены" detail="Для фэнтези необходимы подтверждённые заявки, события матчей, правила начисления очков и история пересчётов."/> }
-}
-
-#[component]
-fn NewsPage() -> impl IntoView {
-    view! { <FeatureUnavailablePage title="Новости" status="Редакционные источники не подключены" detail="Новостная лента, дайджест и видео появятся после подключения источников, дат публикации и атрибуции материалов."/> }
-}
-
-#[component]
-fn AmateurFootballPage() -> impl IntoView {
-    view! { <FeatureUnavailablePage title="Любительский футбол" status="Пространства и права доступа не подключены" detail="Команды, турниры и управление владельцев требуют авторизации, изоляции данных и серверных проверок прав."/> }
-}
-
 
 #[component]
 pub fn App() -> impl IntoView {
@@ -643,27 +535,6 @@ pub fn App() -> impl IntoView {
             <section class="dynasty-content" class:mode-visible=move || active_route.get() == PrimaryRoute::Dynasty>
                 <DynastyApp/>
             </section>
-            <section class="route-feature" class:route-hidden=move || !matches!(
-                active_route.get(),
-                PrimaryRoute::Players | PrimaryRoute::Clubs | PrimaryRoute::Matches |
-                PrimaryRoute::Statistics | PrimaryRoute::Forecasts | PrimaryRoute::Fantasy |
-                PrimaryRoute::News | PrimaryRoute::AmateurFootball
-            )>
-                {move || match active_route.get() {
-                    PrimaryRoute::Players => view! { <PlayersPage/> }.into_any(),
-                    PrimaryRoute::Clubs => view! { <ClubsPage/> }.into_any(),
-                    PrimaryRoute::Matches => view! { <MatchesPage/> }.into_any(),
-                    PrimaryRoute::Statistics => view! { <StatisticsPage/> }.into_any(),
-                    PrimaryRoute::Forecasts => view! { <ForecastsPage/> }.into_any(),
-                    PrimaryRoute::Fantasy => view! { <FantasyPage/> }.into_any(),
-                    PrimaryRoute::News => view! { <NewsPage/> }.into_any(),
-                    PrimaryRoute::AmateurFootball => view! { <AmateurFootballPage/> }.into_any(),
-                    _ => {
-                        let _: () = view! { <></> };
-                        ().into_any()
-                    },
-                }}
-            </section>
             <footer class="footer">
                 <span>"SHERLOCK"</span>
                 <span>"SHERLOCK FOOTBALL"</span>
@@ -682,14 +553,6 @@ mod route_tests {
         let cases = [
             ("#/home", PrimaryRoute::Home),
             ("#/alias", PrimaryRoute::Alias),
-            ("#/players", PrimaryRoute::Players),
-            ("#/clubs", PrimaryRoute::Clubs),
-            ("#/matches", PrimaryRoute::Matches),
-            ("#/statistics", PrimaryRoute::Statistics),
-            ("#/forecasts", PrimaryRoute::Forecasts),
-            ("#/fantasy", PrimaryRoute::Fantasy),
-            ("#/news", PrimaryRoute::News),
-            ("#/amateur", PrimaryRoute::AmateurFootball),
             ("#/dynasty", PrimaryRoute::Dynasty),
         ];
         for (hash, expected) in cases {
@@ -701,6 +564,14 @@ mod route_tests {
     fn unknown_or_empty_hash_falls_back_to_home() {
         assert_eq!(PrimaryRoute::from_hash(""), PrimaryRoute::Home);
         assert_eq!(PrimaryRoute::from_hash("#/unknown"), PrimaryRoute::Home);
+        assert_eq!(PrimaryRoute::from_hash("#/players"), PrimaryRoute::Home);
+        assert_eq!(PrimaryRoute::from_hash("#/clubs"), PrimaryRoute::Home);
+        assert_eq!(PrimaryRoute::from_hash("#/matches"), PrimaryRoute::Home);
+        assert_eq!(PrimaryRoute::from_hash("#/statistics"), PrimaryRoute::Home);
+        assert_eq!(PrimaryRoute::from_hash("#/forecasts"), PrimaryRoute::Home);
+        assert_eq!(PrimaryRoute::from_hash("#/fantasy"), PrimaryRoute::Home);
+        assert_eq!(PrimaryRoute::from_hash("#/news"), PrimaryRoute::Home);
+        assert_eq!(PrimaryRoute::from_hash("#/amateur"), PrimaryRoute::Home);
         assert_eq!(PrimaryRoute::from_hash("#/players/unknown"), PrimaryRoute::Home);
     }
 
