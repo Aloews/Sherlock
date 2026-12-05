@@ -6,7 +6,6 @@ use serde_json::Value;
 use std::time::Duration;
 
 const API: &str = "https://tmapi.transfermarkt.technology";
-const PROFILE: &str = "https://www.transfermarkt.com/-/profil/spieler/";
 const USER_AGENT: &str = "SherlockScholesBot/1.0 (+https://github.com/Aloews/Sherlock)";
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -97,13 +96,32 @@ pub fn parse_market_value_history(payload: &Value) -> Result<Option<MarketValue>
 }
 
 fn valid_portrait_url(value: &str) -> Option<String> {
-    let url = if value.starts_with("//") { format!("https:{value}") } else { value.to_owned() };
-    let parsed = reqwest::Url::parse(&url).ok()?;
-    if !matches!(parsed.scheme(), "http" | "https") { return None; }
-    if !matches!(parsed.host_str()?, "img.a.transfermarkt.technology" | "tmssl.akamaized.net") { return None; }
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+    let absolute = if value.starts_with("//") {
+        format!("https:{value}")
+    } else if value.starts_with('/') {
+        format!("https://www.transfermarkt.com{value}")
+    } else {
+        value.to_owned()
+    };
+    let parsed = reqwest::Url::parse(&absolute).ok()?;
+    if parsed.scheme() != "https" {
+        return None;
+    }
+    if !matches!(
+        parsed.host_str()?,
+        "img.a.transfermarkt.technology" | "tmssl.akamaized.net"
+    ) {
+        return None;
+    }
     let path = parsed.path().to_ascii_lowercase();
-    if path.contains("default") || path.contains("dummy") { return None; }
-    Some(url)
+    if path.contains("default") || path.contains("dummy") || path.contains("missing") {
+        return None;
+    }
+    Some(parsed.to_string())
 }
 
 fn has_profile_content(html: &str) -> bool {
@@ -112,7 +130,11 @@ fn has_profile_content(html: &str) -> bool {
         "data-header__market-value-wrapper",
         "data-header__profile-container",
         "data-header__profile-image",
+        "data-header__club-info",
+        "data-header__info-box",
+        "data-header__details",
         "databild",
+        "data-bild",
     ]
     .iter()
     .any(|needle| lower.contains(needle))
@@ -123,39 +145,66 @@ fn looks_like_challenge(html: &str) -> bool {
     [
         "captcha",
         "just_a_moment",
+        "just a moment",
         "verify you are human",
         "checking your browser",
         "enable javascript and then reload",
         "access denied",
         "too many requests",
+        "rate limit",
         "robot check",
+        "cf-chl-",
     ]
     .iter()
     .any(|needle| lower.contains(needle))
 }
 
+fn first_srcset_url(value: &str) -> Option<&str> {
+    value.split(',').next()?.split_whitespace().next()
+}
+
+fn append_valid_candidate(raw: Option<&str>, output: &mut Vec<String>) {
+    if let Some(url) = raw.and_then(valid_portrait_url) {
+        if !output.contains(&url) {
+            output.push(url);
+        }
+    }
+}
+
 pub fn parse_portrait_url(html: &str) -> Option<String> {
     let document = Html::parse_document(html);
-    let metas = Selector::parse("meta[property='og:image'], meta[name='twitter:image'], meta[name='twitter:image:src']").ok()?;
-    for meta in document.select(&metas) {
-        if let Some(content) = meta.value().attr("content").and_then(valid_portrait_url) {
-            return Some(content);
+    let meta_selector = Selector::parse(
+        "meta[property='og:image'], meta[name='twitter:image'], meta[name='twitter:image:src']"
+    ).ok()?;
+    let mut candidates = Vec::new();
+
+    for meta in document.select(&meta_selector) {
+        append_valid_candidate(meta.value().attr("content"), &mut candidates);
+    }
+
+    // Transfermarkt has rendered portraits on the image node, its parent
+    // profile-image/profile-container, or a nested <picture><source srcset>.
+    // Only inspect portrait-marked elements so team logos and unrelated page
+    // thumbnails can never be mistaken for a player's photograph.
+    let marked_selector = Selector::parse(
+        "img.data-header__profile-image, source.data-header__profile-image, \
+         [class*='profile-image'] img, [class*='profile-image'] source, \
+         [class*='profile-container'] img, [class*='profile-container'] source, \
+         [data-bild] img, [data-bild] source, img[data-bild], source[data-bild], \
+         img[databild], source[databild]"
+    ).ok()?;
+
+    for image in document.select(&marked_selector) {
+        let value = image.value();
+        for key in ["src", "data-src", "data-bild", "databild", "data-original", "data-lazy-src"] {
+            append_valid_candidate(value.attr(key), &mut candidates);
+        }
+        for key in ["srcset", "data-srcset"] {
+            append_valid_candidate(value.attr(key).and_then(first_srcset_url), &mut candidates);
         }
     }
 
-    let images = Selector::parse("img, source").ok()?;
-    for image in document.select(&images) {
-        let classes = image.value().attr("class").unwrap_or("").to_ascii_lowercase();
-        let marked = classes.contains("profile-image") || classes.contains("data-header__profile")
-            || image.value().attr("data-bild").is_some();
-        if !marked { continue; }
-        for key in ["src", "data-src", "data-bild", "databild", "data-original", "data-lazy-src"] {
-            if let Some(url) = image.value().attr(key).and_then(valid_portrait_url) {
-                return Some(url);
-            }
-        }
-    }
-    None
+    candidates.into_iter().next()
 }
 
 fn int_at(value: &Value, path: &[&str]) -> u32 {
@@ -272,18 +321,115 @@ impl TransfermarktClient {
     }
 
     pub async fn portrait(&self, tm_id: &str) -> Result<Option<String>, String> {
-        if !valid_external_id(tm_id) { return Err("invalid Transfermarkt player id".into()); }
-        let url = format!("{PROFILE}{tm_id}");
-        tokio::time::sleep(Duration::from_millis(1500)).await;
-        let response = self.client.get(&url).header("Accept", "text/html,application/xhtml+xml").send().await
-            .map_err(|e| format!("Transfermarkt profile request failed: {e}"))?;
-        if response.status() == StatusCode::NOT_FOUND { return Ok(None); }
-        if !response.status().is_success() { return Err(format!("Transfermarkt profile returned HTTP {}", response.status())); }
-        let html = response.text().await.map_err(|e| e.to_string())?;
-        if looks_like_challenge(&html) || !has_profile_content(&html) {
-            return Err("Transfermarkt returned an interstitial or non-profile HTML page; keep the backfill job retryable".into());
+        if !valid_external_id(tm_id) {
+            return Err("invalid Transfermarkt player id".into());
         }
-        Ok(parse_portrait_url(&html))
+
+        // Match the legacy collector's regional fallback order. A block, 429,
+        // empty 202 or challenge is a provider-health failure: stop immediately
+        // instead of multiplying the same request across regional hosts.
+        const HOSTS: [&str; 5] = [
+            "www.transfermarkt.com",
+            "www.transfermarkt.nl",
+            "www.transfermarkt.co.uk",
+            "www.transfermarkt.world",
+            "www.transfermarkt.us",
+        ];
+
+        let mut saw_valid_profile_shell = false;
+        for host in HOSTS {
+            let url = format!("https://{host}/-/profil/spieler/{tm_id}");
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            let response = self.client
+                .get(&url)
+                .header("Accept", "text/html,application/xhtml+xml")
+                .header("Accept-Language", "en")
+                .send()
+                .await
+                .map_err(|e| format!("Transfermarkt profile transport failure for {host}: {e}"))?;
+
+            let status = response.status();
+            if status == StatusCode::NOT_FOUND {
+                continue;
+            }
+            if status == StatusCode::FORBIDDEN || status == StatusCode::TOO_MANY_REQUESTS {
+                let retry_after = response.headers().get(reqwest::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok()).unwrap_or("unknown");
+                return Err(format!("Transfermarkt blocked request: HTTP {status}, retry_after={retry_after}, host={host}"));
+            }
+            if status == StatusCode::ACCEPTED {
+                let body = response.bytes().await.map_err(|e| format!("Transfermarkt HTTP 202 body read failed: {e}"))?;
+                if body.is_empty() {
+                    return Err(format!("Transfermarkt returned empty HTTP 202 response for {host}; transient_empty_response bytes=0"));
+                }
+                let html = String::from_utf8_lossy(&body);
+                if looks_like_challenge(&html) {
+                    return Err(format!("Transfermarkt HTTP 202 challenge for {host}; retryable"));
+                }
+                if let Some(photo) = parse_portrait_url(&html) {
+                    return self.verify_portrait_image(&photo).await.map(Some);
+                }
+                if has_profile_content(&html) {
+                    saw_valid_profile_shell = true;
+                    continue;
+                }
+                return Err(format!("Transfermarkt HTTP 202 returned non-profile body for {host}; retryable"));
+            }
+            if status.is_server_error() {
+                return Err(format!("Transfermarkt upstream HTTP {status} for {host}; retryable"));
+            }
+            if !status.is_success() {
+                return Err(format!("Transfermarkt profile returned HTTP {status} for {host}"));
+            }
+
+            let body = response.bytes().await
+                .map_err(|e| format!("Transfermarkt profile body read failed for {host}: {e}"))?;
+            if body.is_empty() {
+                return Err(format!("Transfermarkt HTTP {status} empty response for {host}; retryable bytes=0"));
+            }
+            let html = String::from_utf8_lossy(&body);
+            if looks_like_challenge(&html) {
+                return Err(format!("Transfermarkt challenge=cloudflare status={status} host={host}; retryable"));
+            }
+
+            if let Some(photo) = parse_portrait_url(&html) {
+                return self.verify_portrait_image(&photo).await.map(Some);
+            }
+            if has_profile_content(&html) {
+                saw_valid_profile_shell = true;
+                // A valid player page with no portrait is confirmed no_data
+                // only after trying the same player's other regional profile pages.
+                continue;
+            }
+
+            return Err(format!("Transfermarkt status={status} bytes={} shell=0 portrait=0 for {host}; unknown HTML layout, retryable", body.len()));
+        }
+
+        if saw_valid_profile_shell {
+            Ok(None)
+        } else {
+            Err("Transfermarkt profile not found on regional hosts; no valid profile shell was returned, keep job retryable".into())
+        }
+    }
+
+    async fn verify_portrait_image(&self, url: &str) -> Result<String, String> {
+        let response = self.client.get(url)
+            .header(reqwest::header::RANGE, "bytes=0-1023")
+            .header(reqwest::header::ACCEPT, "image/*")
+            .send().await
+            .map_err(|e| format!("Transfermarkt portrait reachability check failed: {e}"))?;
+        if response.status().is_success() || response.status() == StatusCode::PARTIAL_CONTENT {
+            let content_type = response.headers().get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()).unwrap_or("");
+            if content_type.to_ascii_lowercase().starts_with("image/") {
+                return Ok(url.to_owned());
+            }
+            return Err(format!("Transfermarkt portrait candidate did not return image content ({content_type})"));
+        }
+        if response.status() == StatusCode::FORBIDDEN || response.status() == StatusCode::TOO_MANY_REQUESTS {
+            return Err(format!("Transfermarkt portrait CDN blocked request with HTTP {}", response.status()));
+        }
+        Err(format!("Transfermarkt portrait URL returned HTTP {}", response.status()))
     }
 }
 
@@ -330,6 +476,22 @@ mod tests {
         let value = parse_market_value_history(&payload).unwrap().unwrap();
         assert_eq!(value.value_eur, 1_200_000);
         assert_eq!(value.valued_at, "2026-02-01");
+    }
+
+    #[test]
+    fn transfermarkt_nested_srcset_and_lazy_portraits_match_legacy_parser() {
+        let html = r#"<div class="data-header__profile-image"><picture><source srcset="//img.a.transfermarkt.technology/portrait/big/670688-123456.jpg 1x, //img.a.transfermarkt.technology/portrait/big/670688-654321.jpg 2x"><img src="https://img.a.transfermarkt.technology/portrait/big/default.jpg"></picture></div>"#;
+        assert_eq!(
+            parse_portrait_url(html).as_deref(),
+            Some("https://img.a.transfermarkt.technology/portrait/big/670688-123456.jpg")
+        );
+        let lazy = r#"<div class="data-header__profile-image"><img data-srcset="//img.a.transfermarkt.technology/portrait/big/670688-123456.jpg 1x" src="/portrait/big/default.jpg"></div>"#;
+        assert_eq!(
+            parse_portrait_url(lazy).as_deref(),
+            Some("https://img.a.transfermarkt.technology/portrait/big/670688-123456.jpg")
+        );
+        let unrelated = r#"<img class="team-logo" src="https://img.a.transfermarkt.technology/portrait/big/670688-123456.jpg">"#;
+        assert_eq!(parse_portrait_url(unrelated), None);
     }
 
     #[test]

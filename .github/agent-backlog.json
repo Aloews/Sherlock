@@ -41,13 +41,16 @@
     {
       "id": "FD-QUEUE-001",
       "title": "Port fair profile-backfill worker",
-      "objective": "Implement enqueue/claim/finish worker in Rust over Postgres, with leases, fair task-type rotation, bounded retries, no_data vs transient errors, lease recovery and read-after-write verification.",
+      "objective": "Implement the full profile backfill execution loop in Rust over Postgres, preserving the existing RPC contract initially, with leases, fair task-type rotation, bounded retries, no_data vs transient errors, provider-level circuit breakers/cooldowns, lease recovery and read-after-write verification. Retire the existing Python/GitHub Actions worker only after the Rust worker passes the same compatibility and restart tests.",
       "acceptance": [
         "Concurrent claims use row locks/skip-locked semantics and never return one job twice.",
         "Task types cannot starve behind high-priority photo jobs.",
         "Only verified writes finish as succeeded; source-confirmed absence is no_data; transient errors retry.",
         "Expired running leases recover; max attempts lead to terminal failed state with error evidence.",
-        "Worker integration tests verify durable state across restart/reload."
+        "Worker integration tests verify durable state across restart/reload.",
+        "Provider HTTP 403/429, empty 202, 5xx, challenge, changed HTML layout and transport failures are distinct retryable outcomes; none is silently recorded as no_data.",
+        "Provider-wide failures open an exponential bounded circuit; already leased jobs do not extend an active cooldown; a successful valid profile response resets the circuit.",
+        "The claim function limits each provider probe batch and preserves other sources' fair queue progress."
       ]
     },
     {

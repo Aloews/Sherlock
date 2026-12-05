@@ -76,3 +76,14 @@ The legacy automation is split between active Supabase pg_cron jobs and GitHub A
 | `local-ai-queue-worker` | `*/5 * * * *` | Local AI content/deck job worker |
 
 The profile-backfill queue's successful GitHub Actions run at 2026-12-05 08:33 UTC completed its bounded batch. The current `player-profile-data` scheduled run at 2026-12-05 11:27 UTC had passed all source parser/regression tests and completed its SoccerWiki link/rating and player-detail-photo steps; its verified photo backfill step was still running when inspected. This is separate from the Rust PR CI status.
+
+
+## Transfermarkt profile queue hotfix (2026-12-05)
+
+Applied additive migrations:
+- `profile_backfill_transfermarkt_circuit_breaker`
+- `profile_backfill_circuit_cooldown_guard`
+
+The live provider circuit is paused until **2026-12-06 01:42:57 UTC**. New `photo_tm` claims are suppressed while the circuit is open; other source task types remain eligible. Already leased jobs do not extend an existing cooldown. After the cooldown expires, the claim RPC allows one Transfermarkt probe in each claim batch; a valid profile shell resets the circuit even when that individual player has no portrait. HTTP 403/429, empty 202, 5xx, challenge pages, and transient transport failures keep the job retryable and extend the circuit only after the current cooldown has elapsed.
+
+Live queue snapshot after in-flight jobs settled: 6,722 pending, 1,009 failed, 54 no_data, 3,066 succeeded for `photo_tm`. Existing failed jobs were intentionally not mass-reset; the queue must not retry a provider-wide outage as 1,009 simultaneous requests. Pending and failed records are preserved with their attempt/audit history.

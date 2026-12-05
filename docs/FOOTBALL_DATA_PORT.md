@@ -17,7 +17,7 @@ The old project already contains tested Python collectors and Supabase SQL/RPC l
 | SoccerWiki player details | Labeled profile fields, birth date, height/weight, foot, nation and image guard | Does not yet run a backfill queue or apply source-priority RPC |
 | Transfermarkt market value | TMAPI market-value-history parser with actual date | No DB persistence / refresh schedule yet |
 | Transfermarkt seasonal stats | Validated match-level payload aggregation by season/competition/club | No player passport batch lookup, transfer history storage or write queue yet |
-| Transfermarkt portrait | Profile-image extraction and host/placeholder allowlist | Reachability/read-after-write and DB fill worker not yet connected |
+| Transfermarkt portrait | Legacy-compatible regional fallback, OG/Twitter and nested profile-image/srcset parsing, placeholder allowlist, image-content verification; 403/429/202-empty/challenge/unknown-layout remain retryable | DB photo fill worker/read-after-write still must be ported to Rust |
 | Wikidata | Claims, labels, sitelinks, P106 footballer guard, P2446, P18, P154 | Search candidate is validated by occupation; persistent cache/upsert not yet connected |
 | Forecast mathematics | H/D/A ridge + interpretable venue model; chronological 60/20/20; held-out metrics | No persistent model registry, prediction creation, grading, calibration, virtual settlement or job schedule yet |
 | Juice design proxy | API-side generation create/status routes, with server-held key and internal token | Runtime endpoint/key availability not verified from deployed service |
@@ -32,6 +32,17 @@ The old project already contains tested Python collectors and Supabase SQL/RPC l
 - Transfermarkt portrait: reject default/dummy images and allow only known image hosts. The legacy pipeline also verifies image reachability and fills only blank card photos.
 - Wikidata: use wbgetentities / wbgetclaims (not WDQS SPARQL as primary path due observed rate limiting). Filter deprecated claims. P106 must identify a footballer before accepting a player. P2446 is the Transfermarkt bridge; P18 image; P154 club logo. If multiple P27 values exist, do not guess a single country.
 - Forecasting: order by match date and stable team keys. Split strictly by time into train/validation/test (60/20/20). Select ridge lambda and own-model thresholds on validation only. Keep the final test window untouched. A raw score margin is not a probability. Calibrate only on already graded historic predictions and report Brier scores against an appropriate baseline.
+
+## Queue safety hotfix applied to the connected Supabase project (2026-12-05)
+
+Two additive migrations are now in this Rust repository and have been applied to the connected Supabase project:
+
+- `20261205000000_profile_backfill_transfermarkt_circuit_breaker.sql`: provider health table, source-specific claim pause, one Transfermarkt probe per claim batch, and status-aware provider reporting from the existing finish RPC.
+- `20261205001000_profile_backfill_circuit_cooldown_guard.sql`: prevents already leased jobs from extending an open cooldown and resets the initial pause to a bounded 12-hour window.
+
+Live effect at verification: Transfermarkt circuit is open through **2026-12-06 01:42:57 UTC**. The database no longer issues new `photo_tm` claims during that window. Existing pending jobs are preserved; no status was reset and no job was falsely marked `no_data`. The queue snapshot after in-flight workers drained was 6,722 pending, 1,009 failed (955 empty HTTP 202, 52 HTTP 403, 2 HTTP 200 challenges), 54 `no_data`, and 3,066 succeeded. The no-data jobs remain valid per-player outcomes only when a real profile shell was returned.
+
+The compatibility RPC still serves the currently deployed queue worker. The full long-lived Rust profile-backfill worker and its scheduler remain an outstanding migration item; do not remove the legacy scheduled worker until the Rust worker passes the same tests and read-after-write checks.
 
 ## Outstanding blocking implementation
 
