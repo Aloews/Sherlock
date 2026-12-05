@@ -1,39 +1,56 @@
-# Sherlock
+# Sherlock Scholes
 
-A Rust-first rebuild of the Sherlock Scholes football product.
+Rust-first implementation of the Sherlock Scholes real-world football product.
 
-The legacy application remains in [Aloews/sherlock-scholes-](https://github.com/Aloews/sherlock-scholes-). This repository is a separate implementation; the legacy production application and its data are not modified by work here.
+The active product is the football application: real players, clubs, squads, competitions, match data, statistics, forecasts, news, fantasy, Alias and Football Dynasty. The legacy repository Aloews/sherlock-scholes- is a read-only source of contracts and proven business logic. It is not the deployment target and must not be modified as part of this migration.
 
-## Current implementation
+## Workspace
 
-The Rust workspace now contains:
-- an Axum API with `GET /healthz`;
-- a Leptos WebAssembly client;
-- a pure Rust Alias game engine with two alternating teams, timed rounds, correct/skip actions, scoring, and match results;
-- a pure Rust Football Dynasty career engine with squad/formation management, player development, transfers, a deterministic four-club league, finances, family succession, and a Leptos client;
-- a bundled 2,145-card catalogue imported from the legacy repository's `sherlock_cards.csv`.
+- crates/api: Axum HTTP API.
+- crates/football-data: provider adapters and pure football domain logic.
+- crates/game-core: Alias rules engine.
+- crates/dynasty-core: fictional Football Dynasty rules engine.
+- crates/web: Leptos/WASM client.
+- crates/world-core: retained isolated prototype; it is not the Sherlock product priority.
 
-The Alias mode runs locally on one device. Football Dynasty is a separate local career mode: it creates a fictional club and 22-player squad, supports formation and lineup changes, training, transfer purchases/sales, a six-matchday league, deterministic match simulation, standings, player appearances/goals, club finances, family heirs and succession. Dynasty saves automatically to this browser's local storage. It is not cloud-synchronized and does not use Telegram authentication or a remote database. Online Alias rooms, multiplayer synchronization, and live Supabase card reads are not implemented. The full legacy Football Dynasty parity contract is not yet met; see docs/DYNASTY_STATUS.md. GitHub CI and browser runtime verification are release gates; this repository is not production-ready.
+## Football data adapters now present on the migration branch
 
-## Development
+- SoccerWiki country, club, squad and player-detail parsers/client.
+- Transfermarkt TMAPI market-value history, match-level seasonal statistics aggregation and profile-portrait parser.
+- Wikidata entity reads, footballer occupation guard, external Transfermarkt ID (P2446), player image (P18), club logo (P154), citizenship claims and Wikipedia language-edition links.
+- A pure Rust H/D/A forecast prototype using chronological 60/20/20 train/validation/test splits and a held-out test report.
+- Internal Axum routes for provider diagnostics and calls, guarded by SHERLOCK_INTERNAL_TOKEN.
+- Juice design-generation proxy. JUICE_API_KEY is read by the Rust API only; it is never bundled into WebAssembly. The API runtime must have the secret configured.
 
-Requires a current stable Rust toolchain and the `wasm32-unknown-unknown` target.
+These provider modules are the first migration slice, not a claim of full application parity. They do not yet constitute a production collector fleet: PostgreSQL writes, profile-backfill queue execution, calibration/forecast persistence, scheduled jobs and the remaining legacy Edge Functions still require implementation and verification. See docs/FOOTBALL_DATA_PORT.md.
 
-```sh
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --all-targets
-cargo check -p sherlock-web --target wasm32-unknown-unknown
-cargo run -p sherlock-api
-```
+## Design direction
 
-To serve the WebAssembly app locally, install Trunk and run it from `crates/web`:
+The client uses a quiet editorial design system: natural ivory paper, subtle grain, dark ink, muted olive and restrained terracotta, imperfect hand-drawn accents, generous negative space and refined serif/sans-serif typography. Artwork is original vector linework; no reference photograph is embedded, split-screened or used as a background. Layouts are responsive rather than forcing a desktop 16:9 viewport onto mobile devices.
 
-```sh
-cd crates/web
-trunk serve
-```
+## Local development
 
-## Migration contract
+Requires stable Rust and the wasm32-unknown-unknown target.
 
-See [the migration scope](docs/MIGRATION_SCOPE.md). User-facing feature parity, authorization, data integrity, realtime gameplay, Telegram flows, and production rollback are release gates. A successful compile or health check alone is not product acceptance.
+    cargo fmt --all -- --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace --all-targets
+    cargo check -p sherlock-web --target wasm32-unknown-unknown
+    cargo run -p sherlock-api
+
+Serve the browser client with Trunk from crates/web:
+
+    cd crates/web
+    trunk serve
+
+## Runtime configuration
+
+- SHERLOCK_BIND: API listen address, default 0.0.0.0:8080.
+- SHERLOCK_INTERNAL_TOKEN: required for the internal provider, forecast and design-proxy routes.
+- SHERLOCK_CONTACT: contact string included in provider User-Agent headers.
+- JUICE_API_KEY: secret for server-side Juice API requests.
+- Supabase integration is not yet a complete runtime adapter in this slice. Never put a service-role key in the browser.
+
+## Release policy
+
+Do not claim production readiness from a successful compile, health endpoint, fixture, mock, queued task or GitHub commit. A release requires exact-head CI, source/API contract tests, disposable-PostgreSQL integration tests, browser/API end-to-end checks, RLS verification, data provenance checks, reload/recovery checks and a documented rollback path. Do not change the legacy production app or database during the Rust migration.

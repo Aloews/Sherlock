@@ -1,8 +1,33 @@
-use axum::{Json, Router, routing::get};
-use serde::Serialize;
-use std::{env, net::SocketAddr};
+use axum::{
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::IntoResponse,
+    routing::{get, post},
+    Json, Router,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sherlock_football_data::{
+    forecast::{ForecastFit, ForecastInput, ForecastModel},
+    providers::{
+        soccerwiki::{PlayerDetail, SoccerWikiClient, SquadPlayer},
+        transfermarkt::{MarketValue, SeasonStat, TransfermarktClient},
+        wikidata::{WikidataClient, WikidataEntity},
+    },
+};
+use std::{env, net::SocketAddr, sync::Arc, time::Duration};
 use tokio::net::TcpListener;
 use tower_http::trace::TraceLayer;
+
+#[derive(Clone)]
+struct ApiState {
+    internal_token: Option<Arc<str>>,
+    juice_api_key: Option<Arc<str>>,
+    http: reqwest::Client,
+    soccerwiki: SoccerWikiClient,
+    transfermarkt: TransfermarktClient,
+    wikidata: WikidataClient,
+}
 
 #[derive(Serialize)]
 struct HealthResponse {
@@ -11,32 +36,247 @@ struct HealthResponse {
 }
 
 async fn health() -> Json<HealthResponse> {
-    Json(HealthResponse {
-        status: "ok",
-        service: "sherlock-api",
+    Json(HealthResponse { status: "ok", service: "sherlock-api" })
+}
+
+async fn source_status(State(state): State<ApiState>) -> Json<Value> {
+    Json(json!({
+        "soccerwiki": { "configured": true, "base_url": "https://en.soccerwiki.org" },
+        "transfermarkt": { "configured": true, "api_base_url": "https://tmapi.transfermarkt.technology" },
+        "wikidata": { "configured": true, "api_base_url": "https://www.wikidata.org/w/api.php" },
+        "juice": { "configured": state.juice_api_key.is_some(), "base_url": "https://api.tryjuice.ai/v1" },
+        "supabase": {
+            "configured": env::var("SUPABASE_URL").is_ok() && env::var("SUPABASE_SERVICE_KEY").is_ok()
+        }
+    }))
+}
+
+fn constant_time_equal(left: &str, right: &str) -> bool {
+    if left.len() != right.len() { return false; }
+    left.as_bytes().iter().zip(right.as_bytes())
+        .fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0
+}
+
+fn require_internal(headers: &HeaderMap, state: &ApiState) -> Result<(), (StatusCode, String)> {
+    let Some(expected) = state.internal_token.as_deref() else {
+        return Err((StatusCode::SERVICE_UNAVAILABLE, "internal API is disabled until SHERLOCK_INTERNAL_TOKEN is configured".into()));
+    };
+    let supplied = headers.get("x-sherlock-internal-token").and_then(|v| v.to_str().ok()).unwrap_or("");
+    if constant_time_equal(expected, supplied) {
+        Ok(())
+    } else {
+        Err((StatusCode::UNAUTHORIZED, "invalid internal token".into()))
+    }
+}
+
+async fn soccerwiki_countries(
+    State(state): State<ApiState>, headers: HeaderMap,
+) -> Result<Json<Vec<sherlock_football_data::Country>>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    state.soccerwiki.countries().await.map(Json).map_err(|e| (StatusCode::BAD_GATEWAY, e))
+}
+
+async fn soccerwiki_clubs(
+    State(state): State<ApiState>, headers: HeaderMap, Path(code): Path<String>,
+) -> Result<Json<Vec<sherlock_football_data::Club>>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    state.soccerwiki.clubs(&code).await.map(Json).map_err(|e| (StatusCode::BAD_GATEWAY, e))
+}
+
+async fn soccerwiki_squad(
+    State(state): State<ApiState>, headers: HeaderMap, Path(club_id): Path<u64>,
+) -> Result<Json<Vec<SquadPlayer>>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    state.soccerwiki.squad(club_id).await.map(Json).map_err(|e| (StatusCode::BAD_GATEWAY, e))
+}
+
+async fn soccerwiki_player(
+    State(state): State<ApiState>, headers: HeaderMap, Path(pid): Path<u64>,
+) -> Result<Json<PlayerDetail>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    match state.soccerwiki.player_detail(pid).await.map_err(|e| (StatusCode::BAD_GATEWAY, e))? {
+        Some(detail) => Ok(Json(detail)),
+        None => Err((StatusCode::NOT_FOUND, "SoccerWiki player was not found".into())),
+    }
+}
+
+async fn transfermarkt_market_value(
+    State(state): State<ApiState>, headers: HeaderMap, Path(tm_id): Path<String>,
+) -> Result<Json<Option<MarketValue>>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    state.transfermarkt.market_value(&tm_id).await.map(Json).map_err(|e| (StatusCode::BAD_GATEWAY, e))
+}
+
+async fn transfermarkt_season_stats(
+    State(state): State<ApiState>, headers: HeaderMap, Path(tm_id): Path<String>,
+) -> Result<Json<Vec<SeasonStat>>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    state.transfermarkt.season_stats(&tm_id).await.map(Json).map_err(|e| (StatusCode::BAD_GATEWAY, e))
+}
+
+async fn transfermarkt_portrait(
+    State(state): State<ApiState>, headers: HeaderMap, Path(tm_id): Path<String>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    let value = state.transfermarkt.portrait(&tm_id).await.map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+    Ok(Json(json!({ "photo_url": value })))
+}
+
+async fn wikidata_entity(
+    State(state): State<ApiState>, headers: HeaderMap, Path(qid): Path<String>,
+) -> Result<Json<WikidataEntity>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    match state.wikidata.entity(&qid).await.map_err(|e| (StatusCode::BAD_GATEWAY, e))? {
+        Some(entity) => Ok(Json(entity)),
+        None => Err((StatusCode::NOT_FOUND, "Wikidata entity was not found".into())),
+    }
+}
+
+#[derive(Deserialize)]
+struct WikidataSearch {
+    name: String,
+    #[serde(default = "default_search_limit")]
+    limit: u8,
+}
+
+fn default_search_limit() -> u8 { 5 }
+
+async fn wikidata_search(
+    State(state): State<ApiState>, headers: HeaderMap, Query(query): Query<WikidataSearch>,
+) -> Result<Json<Option<WikidataEntity>>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    state.wikidata.search_footballer(&query.name, query.limit).await
+        .map(Json).map_err(|e| (StatusCode::BAD_GATEWAY, e))
+}
+
+async fn forecast_train_evaluate(
+    State(state): State<ApiState>, headers: HeaderMap, Json(rows): Json<Vec<ForecastInput>>,
+) -> Result<Json<ForecastFit>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    ForecastModel::fit(&rows).map(Json).map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e))
+}
+
+const SHERLOCK_DESIGN_BRIEF: &str = r#"
+Art direction for Sherlock Scholes:
+Create one coherent, premium editorial football product interface, not a collage and not a photo-led layout. Use a strict wide 16:9 desktop composition. The visual world is a warm, natural ivory/cream paper surface with very subtle visible paper grain. Keep the palette restrained to paper, dark ink, muted olive/forest green and one subdued terracotta accent. Use generous negative space, asymmetric editorial composition, fine imperfect pencil and ink linework, small acrylic paint marks and flat hand-painted shapes. The main football illustration should be original and handmade-looking, occupying roughly 20–35% of the hero area; never insert source photography, stock photography, photorealism, 3D, glossy gradients, neon colors, split-screen or collage. Typography should feel like an independent design publisher: refined serif display headlines paired with quiet, highly legible sans-serif labels. UI surfaces should be flat, tactile and quiet, with thin rules and restrained corners rather than glossy cards. The result should feel warm, intellectual, poetic, modern and premium.
+"#;
+
+#[derive(Deserialize)]
+struct JuiceCreateRequest {
+    prompt: String,
+    #[serde(default = "default_design_count")]
+    count: u8,
+    idempotency_key: Option<String>,
+    external_reference: Option<String>,
+}
+
+fn default_design_count() -> u8 { 1 }
+
+async fn juice_create_generation(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<JuiceCreateRequest>,
+) -> Result<(StatusCode, Json<Value>), (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    let key = state.juice_api_key.as_deref()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "JUICE_API_KEY is not configured on the API service".into()))?;
+    let prompt = request.prompt.trim();
+    if prompt.is_empty() || prompt.len() > 30_000 {
+        return Err((StatusCode::BAD_REQUEST, "prompt must contain between 1 and 30000 bytes".into()));
+    }
+    let count = request.count.clamp(1, 4);
+    let mut body = json!({
+        "prompt": format!("{SHERLOCK_DESIGN_BRIEF}\n\nProduct request:\n{prompt}"),
+        "count": count
+    });
+    if let Some(reference) = request.external_reference.filter(|v| !v.trim().is_empty()) {
+        body["external_reference"] = Value::String(reference);
+    }
+    let mut builder = state.http.post("https://api.tryjuice.ai/v1/generations")
+        .bearer_auth(key).json(&body);
+    if let Some(idempotency) = request.idempotency_key.filter(|v| !v.trim().is_empty()) {
+        if idempotency.len() > 255 {
+            return Err((StatusCode::BAD_REQUEST, "idempotency_key must be at most 255 characters".into()));
+        }
+        builder = builder.header("Idempotency-Key", idempotency);
+    }
+    let response = builder.send().await.map_err(|e| (StatusCode::BAD_GATEWAY, format!("Juice API request failed: {e}")))?;
+    let status = response.status();
+    let payload = response.json::<Value>().await.map_err(|e| (StatusCode::BAD_GATEWAY, format!("Juice API returned invalid JSON: {e}")))?;
+    if !status.is_success() {
+        let mapped = if status == StatusCode::PAYMENT_REQUIRED { StatusCode::PAYMENT_REQUIRED }
+            else if status == StatusCode::TOO_MANY_REQUESTS { StatusCode::TOO_MANY_REQUESTS }
+            else if status.is_client_error() { StatusCode::BAD_REQUEST }
+            else { StatusCode::BAD_GATEWAY };
+        return Err((mapped, format!("Juice API rejected design generation: {}", payload.get("error").unwrap_or(&payload))));
+    }
+    Ok((StatusCode::ACCEPTED, Json(payload)))
+}
+
+async fn juice_get_generation(
+    State(state): State<ApiState>, headers: HeaderMap, Path(id): Path<String>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    let key = state.juice_api_key.as_deref()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "JUICE_API_KEY is not configured on the API service".into()))?;
+    if id.is_empty() || id.len() > 128 || !id.starts_with("gen_") {
+        return Err((StatusCode::BAD_REQUEST, "invalid Juice generation id".into()));
+    }
+    let response = state.http.get(format!("https://api.tryjuice.ai/v1/generations/{id}"))
+        .bearer_auth(key).send().await.map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let status = response.status();
+    let payload = response.json::<Value>().await.map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+    if !status.is_success() {
+        return Err((if status == StatusCode::NOT_FOUND { StatusCode::NOT_FOUND } else { StatusCode::BAD_GATEWAY }, payload.to_string()));
+    }
+    Ok(Json(payload))
+}
+
+fn build_state() -> Result<ApiState, Box<dyn std::error::Error>> {
+    let contact = env::var("SHERLOCK_CONTACT").ok();
+    let internal_token = env::var("SHERLOCK_INTERNAL_TOKEN").ok().filter(|v| !v.trim().is_empty()).map(Arc::<str>::from);
+    let juice_api_key = env::var("JUICE_API_KEY").ok().filter(|v| !v.trim().is_empty()).map(Arc::<str>::from);
+    let http = reqwest::Client::builder().timeout(Duration::from_secs(60)).build()?;
+    Ok(ApiState {
+        internal_token,
+        juice_api_key,
+        http,
+        soccerwiki: SoccerWikiClient::new(contact.as_deref()).map_err(std::io::Error::other)?,
+        transfermarkt: TransfermarktClient::new(contact.as_deref()).map_err(std::io::Error::other)?,
+        wikidata: WikidataClient::new(contact.as_deref()).map_err(std::io::Error::other)?,
     })
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
-        .with_env_filter(
-            env::var("RUST_LOG").unwrap_or_else(|_| "sherlock_api=info,tower_http=info".into()),
-        )
+        .with_env_filter(env::var("RUST_LOG").unwrap_or_else(|_| "sherlock_api=info,tower_http=info".into()))
         .init();
 
+    let state = build_state()?;
     let app = Router::new()
         .route("/healthz", get(health))
+        .route("/api/v1/sources", get(source_status))
+        .route("/api/v1/internal/providers/soccerwiki/countries", get(soccerwiki_countries))
+        .route("/api/v1/internal/providers/soccerwiki/countries/{code}/clubs", get(soccerwiki_clubs))
+        .route("/api/v1/internal/providers/soccerwiki/clubs/{club_id}/squad", get(soccerwiki_squad))
+        .route("/api/v1/internal/providers/soccerwiki/players/{pid}", get(soccerwiki_player))
+        .route("/api/v1/internal/providers/transfermarkt/players/{tm_id}/market-value", get(transfermarkt_market_value))
+        .route("/api/v1/internal/providers/transfermarkt/players/{tm_id}/season-stats", get(transfermarkt_season_stats))
+        .route("/api/v1/internal/providers/transfermarkt/players/{tm_id}/portrait", get(transfermarkt_portrait))
+        .route("/api/v1/internal/providers/wikidata/entities/{qid}", get(wikidata_entity))
+        .route("/api/v1/internal/providers/wikidata/search", get(wikidata_search))
+        .route("/api/v1/internal/forecasts/train-evaluate", post(forecast_train_evaluate))
+        .route("/api/v1/internal/design/generations", post(juice_create_generation))
+        .route("/api/v1/internal/design/generations/{id}", get(juice_get_generation))
+        .with_state(state)
         .layer(TraceLayer::new_for_http());
 
     let address: SocketAddr = env::var("SHERLOCK_BIND")
-        .unwrap_or_else(|_| "0.0.0.0:8080".into())
-        .parse()?;
-
+        .unwrap_or_else(|_| "0.0.0.0:8080".into()).parse()?;
     let listener = TcpListener::bind(address).await?;
     tracing::info!(%address, "Sherlock API listening");
     axum::serve(listener, app).await?;
-
     Ok(())
 }
 
@@ -49,5 +289,12 @@ mod tests {
         let response = health().await.0;
         assert_eq!(response.status, "ok");
         assert_eq!(response.service, "sherlock-api");
+    }
+
+    #[test]
+    fn internal_token_comparison_rejects_mismatched_values() {
+        assert!(constant_time_equal("same-token", "same-token"));
+        assert!(!constant_time_equal("same-token", "same-t0ken"));
+        assert!(!constant_time_equal("short", "longer"));
     }
 }
