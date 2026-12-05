@@ -305,9 +305,9 @@ impl ForecastModel {
             return Err("forecast model weights have an invalid shape".into());
         }
         let (llm_pick, llm_raw_margin) = linear_prediction(&self.weights, row);
-        let expected_total_goals = (
-            row.value(8) + row.value(12) + row.value(11) + row.value(9)
-        ) / 2.0;
+        // Home scoring rate plus away scoring rate; defensive concessions
+        // are not themselves expected goals for the respective team.
+        let expected_total_goals = row.value(8) + row.value(11);
         Ok(ForecastPrediction {
             llm_pick,
             llm_raw_margin,

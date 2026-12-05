@@ -2,6 +2,8 @@
 
 ## Scope and evidence source
 
+Live deployment inventory and exact production row counts: [EDGE_FUNCTION_INVENTORY.md](EDGE_FUNCTION_INVENTORY.md). The connected Supabase project currently exposes 14 active Edge Functions; the inventory records their deployed versions and source-referenced environment variable names.
+
 Source reference: Aloews/sherlock-scholes- (legacy main tree inspected 2026-12-05; 1,302 paths, tree not truncated). Implementation target: Aloews/Sherlock, branch feat/football-data-rust-port.
 
 The old project already contains tested Python collectors and Supabase SQL/RPC logic. This migration must preserve those measured contracts rather than re-invent them from names or UI screenshots.

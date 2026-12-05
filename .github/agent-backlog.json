@@ -65,12 +65,13 @@
     {
       "id": "FD-EDGE-001",
       "title": "Port remaining Supabase Edge Functions and schedules",
-      "objective": "Inventory and port all remaining Edge Functions and scheduled GitHub jobs to Rust jobs/API routes while preserving external payloads, permissions, quotas, dedupe, retry and provenance contracts.",
+      "objective": "Inventory and port all 14 currently deployed Supabase Edge Functions plus any legacy handlers still required by the app. Preserve external payloads, permissions, quotas, dedupe, retry, scheduled invocation and provenance contracts. See docs/EDGE_FUNCTION_INVENTORY.md.",
       "acceptance": [
-        "Parity matrix contains every legacy function/workflow/table/RPC and assigned Rust replacement or explicit retained-integration rationale.",
-        "Port football-fixtures, football-scores-espn, football-national, football-odds, football-digest, digest-summary, smart-deck-builder, smart-deck-editorial, assistant-bot, tg-pay, livekit-token and amateur-logo.",
-        "Schedule and retries are represented in tested Rust job runners or retained external workflow.",
-        "No endpoint is marked complete without API, DB, auth and browser journey evidence."
+        "Parity matrix includes every live deployed function with deployed version, verify_jwt mode, referenced secrets, request/response contract and Rust replacement evidence.",
+        "Port football-fixtures, football-scores-espn, football-national, football-odds, football-digest, digest-summary, smart-deck-builder, smart-deck-editorial, assistant-bot, tg-pay, live-streams, livekit-token, amateur-logo and product-factory-llm-proxy.",
+        "Every live function's scheduled invocations, external webhooks, auth mode and helper modules are preserved in tested Rust job/API replacements or explicit retained integrations.",
+        "Secrets remain server-side; functions with verify_jwt=false gain equivalent explicit application-level authentication before any production switch.",
+        "No endpoint is marked complete without API, DB, auth, provider, scheduler and browser journey evidence."
       ]
     },
     {

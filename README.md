@@ -22,7 +22,7 @@ The active product is the football application: real players, clubs, squads, com
 - Internal Axum routes for provider diagnostics and calls, guarded by SHERLOCK_INTERNAL_TOKEN.
 - Juice design-generation proxy. JUICE_API_KEY is read by the Rust API only; it is never bundled into WebAssembly. The API runtime must have the secret configured.
 
-These provider modules are the first migration slice, not a claim of full application parity. They do not yet constitute a production collector fleet: PostgreSQL writes, profile-backfill queue execution, calibration/forecast persistence, scheduled jobs and the remaining legacy Edge Functions still require implementation and verification. See docs/FOOTBALL_DATA_PORT.md.
+These provider modules are the first migration slice, not a claim of full application parity. They do not yet constitute a production collector fleet: PostgreSQL writes, profile-backfill queue execution, calibration/forecast persistence, scheduled jobs and the remaining legacy Edge Functions still require implementation and verification. See docs/FOOTBALL_DATA_PORT.md and the live Supabase inventory in docs/EDGE_FUNCTION_INVENTORY.md.
 
 ## Design direction
 

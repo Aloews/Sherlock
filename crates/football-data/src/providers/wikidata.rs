@@ -47,7 +47,8 @@ fn label(entity: &Value, lang: &str) -> Option<String> {
 pub fn commons_image_url(filename: &str, width: u32) -> Option<String> {
     let filename = filename.trim();
     if filename.is_empty() || width == 0 { return None; }
-    let encoded = urlencoding::encode(&filename.replace(' ', "_"));
+    let normalized_filename = filename.replace(' ', "_");
+    let encoded = urlencoding::encode(&normalized_filename);
     Some(format!("https://commons.wikimedia.org/wiki/Special:FilePath/{encoded}?width={width}"))
 }
 
@@ -92,9 +93,9 @@ impl WikidataClient {
         ]).await?;
         let Some(entity) = payload.pointer(&format!("/entities/{qid}")) else { return Ok(None) };
         if entity.get("missing").is_some() { return Ok(None); }
-        let claims = entity.get("claims").unwrap_or(&Value::Null);
-        let occupations = claim_values(claims, "P106");
-        let citizenship_qids = claim_values(claims, "P27");
+        let claims = entity.get("claims").cloned().unwrap_or(Value::Null);
+        let occupations = claim_values(&claims, "P106");
+        let citizenship_qids = claim_values(&claims, "P27");
         let sitelinks = entity.get("sitelinks").and_then(Value::as_object);
         let mut wikipedia_sitelinks = BTreeMap::new();
         if let Some(sitelinks) = sitelinks {
@@ -114,9 +115,9 @@ impl WikidataClient {
             name_en: wikipedia_sitelinks.get("enwiki").cloned(),
             name_ru: wikipedia_sitelinks.get("ruwiki").cloned(),
             is_footballer: occupations.iter().any(|v| v == FOOTBALLER),
-            transfermarkt_id: claim_values(claims, "P2446").into_iter().find(|v| v.chars().all(|c| c.is_ascii_digit()) && !v.is_empty()),
-            image_filename: claim_values(claims, "P18").into_iter().next(),
-            logo_filename: claim_values(claims, "P154").into_iter().next(),
+            transfermarkt_id: claim_values(&claims, "P2446").into_iter().find(|v| v.chars().all(|c| c.is_ascii_digit()) && !v.is_empty()),
+            image_filename: claim_values(&claims, "P18").into_iter().next(),
+            logo_filename: claim_values(&claims, "P154").into_iter().next(),
             citizenship_qids,
             wikipedia_sitelinks,
         };

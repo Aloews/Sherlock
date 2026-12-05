@@ -1,7 +1,8 @@
 use axum::{
+    body::Body,
     extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
-    response::IntoResponse,
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
@@ -213,6 +214,40 @@ async fn juice_create_generation(
     Ok((StatusCode::ACCEPTED, Json(payload)))
 }
 
+
+async fn juice_get_generation_html(
+    State(state): State<ApiState>, headers: HeaderMap, Path(id): Path<String>,
+) -> Result<Response, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    let key = state.juice_api_key.as_deref()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "JUICE_API_KEY is not configured on the API service".into()))?;
+    if id.is_empty() || id.len() > 128 || !id.starts_with("gen_") {
+        return Err((StatusCode::BAD_REQUEST, "invalid Juice generation id".into()));
+    }
+    let response = state.http.get(format!("https://api.tryjuice.ai/v1/generations/{id}/html"))
+        .bearer_auth(key).send().await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("Juice HTML request failed: {e}")))?;
+    let status = response.status();
+    let body = response.text().await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("Juice HTML response read failed: {e}")))?;
+    if !status.is_success() {
+        let mapped = if status == StatusCode::NOT_FOUND { StatusCode::NOT_FOUND }
+            else if status == StatusCode::CONFLICT { StatusCode::CONFLICT }
+            else if status == StatusCode::TOO_MANY_REQUESTS { StatusCode::TOO_MANY_REQUESTS }
+            else if status == StatusCode::PAYMENT_REQUIRED { StatusCode::PAYMENT_REQUIRED }
+            else { StatusCode::BAD_GATEWAY };
+        return Err((mapped, format!("Juice HTML retrieval failed with HTTP {status}: {}", body.chars().take(500).collect::<String>())));
+    }
+    let mut result = Response::new(Body::from(body));
+    *result.status_mut() = StatusCode::OK;
+    result.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    result.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    Ok(result)
+}
+
 async fn juice_get_generation(
     State(state): State<ApiState>, headers: HeaderMap, Path(id): Path<String>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
@@ -269,6 +304,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/internal/forecasts/train-evaluate", post(forecast_train_evaluate))
         .route("/api/v1/internal/design/generations", post(juice_create_generation))
         .route("/api/v1/internal/design/generations/{id}", get(juice_get_generation))
+        .route("/api/v1/internal/design/generations/{id}/html", get(juice_get_generation_html))
         .with_state(state)
         .layer(TraceLayer::new_for_http());
 

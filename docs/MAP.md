@@ -31,6 +31,8 @@ Historical world simulation code remains isolated as a prototype. It must not pr
 9. Queue claims must be leased, fair across task types, idempotent and finished only after read-after-write verification.
 10. No legacy production secrets or destructive migrations in this repository.
 
+See [the live Supabase Edge Function and database inventory](EDGE_FUNCTION_INVENTORY.md) for deployed versions, auth modes, source environment references and the 2026-12-05 production backlog snapshot.
+
 ## Current Rust migration slice
 
 The migration branch adds:
