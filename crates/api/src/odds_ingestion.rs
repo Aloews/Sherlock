@@ -630,7 +630,7 @@ mod tests {
     fn invalid_prices_and_unknown_market_outcomes_are_ignored() {
         let mut value = event();
         value.bookmakers.as_mut().unwrap()[0].markets.as_mut().unwrap()[0].outcomes.as_mut().unwrap()[0].price = Some(1.0);
-        let rows = rows_for_markets(&value, "2026-12-06T12:00:00Z", &["h2h".into()], &["eu".into()]);
+        let rows = rows_for_markets(&value, "2026-12-06T12:00:00Z", &["h2h".into()], "eu");
         assert_eq!(rows.len(), 2);
     }
 }
