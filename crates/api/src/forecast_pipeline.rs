@@ -281,9 +281,19 @@ async fn create_upcoming_picks(
     let mut inserts = Vec::new();
     for fixture in fixtures {
         let prediction = model.predict(&fixture.features)?;
-        for (model_name, pick, confidence) in [
-            ("llm", outcome_code(prediction.llm_pick)?, prediction.llm_raw_confidence),
-            ("own", outcome_code(prediction.own_pick)?, prediction.own_raw_confidence),
+        for (model_name, pick, confidence, expected_total) in [
+            (
+                "llm",
+                outcome_code(prediction.llm_pick)?,
+                prediction.llm_raw_confidence,
+                prediction.llm_expected_total_goals,
+            ),
+            (
+                "own",
+                outcome_code(prediction.own_pick)?,
+                prediction.own_raw_confidence,
+                prediction.own_expected_total_goals,
+            ),
         ] {
             if existing_keys.contains(&(fixture.fixture_id.clone(), model_name.to_owned())) {
                 continue;
@@ -293,7 +303,7 @@ async fn create_upcoming_picks(
                 "model": model_name,
                 "pick": pick,
                 "confidence": confidence,
-                "exp_total": prediction.expected_total_goals,
+                "exp_total": expected_total,
                 "commence_at": fixture.features.match_date,
                 "home_team": fixture.home_team,
                 "away_team": fixture.away_team,
