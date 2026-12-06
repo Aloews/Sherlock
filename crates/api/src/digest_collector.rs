@@ -403,7 +403,8 @@ impl DigestCollector {
                 return None;
             }
             let timestamp = item.publication_ts.or(item.created_ts)?;
-            let published_at = normalize_date(Some(&format!("{timestamp}+03:00")))?;
+            let published_at = normalize_date(Some(&timestamp))
+                .or_else(|| normalize_date(Some(&format!("{timestamp}+03:00"))))?;
             let title = strip_tags(item.title.as_deref().unwrap_or(""));
             if title.is_empty() { return None; }
             Some(ClipRow {
