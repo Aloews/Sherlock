@@ -25,20 +25,20 @@ All 14 listed functions were read from the connected Supabase project on 2026-12
 
 | Live Edge Function | Responsibility | Rust parity status |
 |---|---|---|
-| `football-fixtures` v28 | Scheduled Odds API fixture ingestion, team/competition normalization and budget accounting | Not ported; keep Edge Function active |
-| `football-scores-espn` v4 | ESPN live scores and score/result refresh | Not ported; keep Edge Function active |
-| `football-national` v3 | National-team fixtures and results | Not ported; keep Edge Function active |
-| `football-odds` v7 | Quota-aware odds retrieval, market normalization, internal-only storage | Not ported; keep Edge Function active |
-| `football-digest` v36 | RSS/Atom, ESPN news/video digest and content jobs | Not ported; keep Edge Function active |
-| `digest-summary` v26 | Digest summarization/local-AI queue handoff | Not ported; keep Edge Function active |
-| `smart-deck-builder` v21 | Intent parsing, card/player discovery, City Football/historical paths, recovery/quota | Not ported; keep Edge Function active |
-| `smart-deck-editorial` v4 | Deck editorial generation/cache and local-AI jobs | Not ported; keep Edge Function active |
-| `assistant-bot` v28 | Private Telegram owner assistant, model fallback and repo-aware flows | Not ported; security and provider routing still required |
-| `tg-pay` v38 | Telegram Stars payments, webhook validation, subscription grant, quiz flow | Not ported; preserve webhook/payment security |
-| `live-streams` v20 | Official channel/live stream discovery and digest source use | Not ported; keep Edge Function active |
-| `livekit-token` v38 | Voice-provider token issuance (LiveKit/Daily/Agora) | Not ported; provider-specific credential flow still required |
-| `amateur-logo` v4 | Telegram-authenticated logo upload/generation and ownership RPC | Not ported; storage ownership/security still required |
-| `product-factory-llm-proxy` v3 | Factory-only Anthropic proxy with GitHub-owner authorization | Not a Sherlock football runtime function; do not move into public API |
+| `football-fixtures` v28 | Scheduled Odds API fixture ingestion, team/competition normalization and budget accounting | `football_ingestion::refresh_fixtures`; `/api/v1/internal/collectors/fixtures` (`action=events`) |
+| `football-scores-espn` v4 | ESPN live scores and score/result refresh | `espn_ingestion::refresh_club_scores`; `/api/v1/internal/collectors/espn/club-scores` |
+| `football-national` v3 | National-team fixtures and results | `espn_ingestion::refresh_national`; `/api/v1/internal/collectors/espn/national-fixtures` |
+| `football-odds` v7 | Quota-aware odds retrieval, market normalization, internal-only storage | `odds_ingestion::collect_odds`; `/api/v1/internal/collectors/odds` |
+| `football-digest` v36 | RSS/Atom, ESPN news/video digest and content jobs | `digest_collector::collect`; `/api/v1/internal/digest/collect` |
+| `digest-summary` v26 | Digest summarization/local-AI queue handoff | `digest_summary::request_digest_summary`; `/api/v1/internal/digest/summary` |
+| `smart-deck-builder` v21 | Intent parsing, card/player discovery, City Football/historical paths, recovery/quota | Not yet ported |
+| `smart-deck-editorial` v4 | Deck editorial generation/cache and local-AI jobs | `smart_deck_editorial::request_editorial`; `/api/v1/internal/smart-deck/editorial` |
+| `assistant-bot` v28 | Private Telegram owner assistant, model fallback and repo-aware flows | Not yet ported |
+| `tg-pay` v38 | Telegram Stars payments, webhook validation, subscription grant, quiz flow | Not yet ported |
+| `live-streams` v20 | Official channel/live stream discovery and digest source use | Not yet ported |
+| `livekit-token` v38 | Voice-provider token issuance (LiveKit/Daily/Agora) | Not yet ported |
+| `amateur-logo` v4 | Telegram-authenticated logo upload/generation and ownership RPC | Not yet ported |
+| `product-factory-llm-proxy` v3 | Factory-only Anthropic proxy with GitHub-owner authorization | Not a Sherlock football runtime function |
 
 ## Scheduled workflows and background workers
 
@@ -66,6 +66,13 @@ All internal routes below require the server-side `x-sherlock-internal-token`. S
 | `POST /api/v1/internal/collectors/transfermarkt/market-values` | Dated market-value history with safe source-date RPC | 1–1200 |
 | `POST /api/v1/internal/forecasts/cycle` | Optional model training, grading, calibration, upcoming picks | 1–100 |
 | `POST /api/v1/internal/forecasts/train-evaluate` | Stateless train/evaluate contract for supplied historical rows | Body bounded by caller |
+| `POST /api/v1/internal/collectors/fixtures` | The Odds API zero-cost fixture schedule or quota-aware scores (events/scores action) | Competition catalogue is static, one league at a time |
+| `POST /api/v1/internal/collectors/espn/club-scores` | ESPN club score refresh and alias-aware DB match | Active competitions from DB |
+| `POST /api/v1/internal/collectors/espn/national-fixtures` | National calendar or short-window score refresh | DB-managed league catalogue |
+| `POST /api/v1/internal/collectors/odds` | Reserve/collect/finalize multi-market odds; prices stay internal | Daily market rotation per sport |
+| `POST /api/v1/internal/digest/collect` | Dynamic RSS/Atom, ESPN News, YouTube, Rutube and VK collection | Dynamic source list in DB |
+| `POST /api/v1/internal/digest/summary` | Cache lookup and local digest-summary job enqueue | 8 topics, last 24h / results 48h |
+| `POST /api/v1/internal/smart-deck/editorial` | Validate canonical deck facts and enqueue local editorial job | At most 5 candidates / 128 cards |
 
 ## Acceptance and release boundary
 
