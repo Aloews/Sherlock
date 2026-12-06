@@ -1,4 +1,5 @@
 use crate::supabase::SupabaseRest;
+use chrono::Datelike;
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -122,7 +123,8 @@ impl OddsIngestion {
         if let Some(markets) = &self.fixed_markets {
             return markets.clone();
         }
-        let day = now.date_naive().num_days_from_ce() as i64;
+        let epoch = chrono::NaiveDate::from_ymd_opt(1970, 1, 1).expect("valid Unix epoch");
+        let day = now.date_naive().signed_duration_since(epoch).num_days();
         let index = day.rem_euclid(DAILY_MARKETS.len() as i64) as usize;
         vec![DAILY_MARKETS[index].to_owned()]
     }
@@ -289,7 +291,7 @@ impl OddsIngestion {
                     event,
                     &taken_at,
                     &requested_markets,
-                    &self.regions,
+                    &self.regions.join(","),
                 ))
                 .collect();
             let mut write_failed = false;
@@ -428,7 +430,7 @@ fn outcome_key(market: &str, outcome: &Outcome, home: &str, away: &str) -> Optio
             else { None }
         }
         "double_chance" => {
-            let compact = normalized.replace([' ', '/', '-'], "_");
+            let compact = normalized.replace(' ', "_").replace('/', "_").replace('-', "_");
             if ["home_or_draw", "1x", "home_draw"].contains(&compact.as_str())
                 || normalized == format!("{} or draw", home.to_ascii_lowercase())
             {
@@ -466,7 +468,7 @@ fn rows_for_markets(
     event: &OddsEvent,
     taken_at: &str,
     markets: &[String],
-    regions: &[String],
+    region: &str,
 ) -> Vec<Value> {
     let (Some(id), Some(home), Some(away)) = (
         event.id.as_deref(),
@@ -474,8 +476,7 @@ fn rows_for_markets(
         event.away_team.as_deref(),
     ) else { return Vec::new() };
     let mut rows = Vec::new();
-    for region in regions {
-        for bookmaker in event.bookmakers.iter().flatten() {
+    for bookmaker in event.bookmakers.iter().flatten() {
             let Some(bookmaker_key) = bookmaker.key.as_deref() else { continue };
             for market in bookmaker.markets.iter().flatten() {
                 let Some(market_key) = market.key.as_deref() else { continue };
@@ -504,7 +505,6 @@ fn rows_for_markets(
                 }
             }
         }
-    }
     rows
 }
 
@@ -592,8 +592,11 @@ mod tests {
         let day_one = chrono::DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z")
             .unwrap().with_timezone(&chrono::Utc);
         let day_two = day_one + chrono::Duration::days(1);
-        let first = vec![DAILY_MARKETS[day_one.date_naive().num_days_from_ce() as usize % 4]];
-        let second = vec![DAILY_MARKETS[day_two.date_naive().num_days_from_ce() as usize % 4]];
+        let epoch = chrono::NaiveDate::from_ymd_opt(1970, 1, 1).unwrap();
+        let first_day = day_one.date_naive().signed_duration_since(epoch).num_days() as usize;
+        let second_day = day_two.date_naive().signed_duration_since(epoch).num_days() as usize;
+        let first = vec![DAILY_MARKETS[first_day % 4]];
+        let second = vec![DAILY_MARKETS[second_day % 4]];
         assert_ne!(first, second);
     }
 
