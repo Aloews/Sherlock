@@ -448,18 +448,18 @@ impl DigestCollector {
 
     async fn fetch_vk_channel(&self, source: Source) -> SourceResult<ClipRow> {
         let Some(_token) = self.vk_token.as_deref() else {
-            return SourceResult { source: source.name, rows: Vec::new() };
+            return SourceResult { source: source.name, kind: source.kind, rows: Vec::new() };
         };
         let resolved = self.vk_call("utils.resolveScreenName", &[
             ("screen_name", source.reference.clone()),
         ]).await;
         let Ok(resolved) = resolved else {
-            return SourceResult { source: source.name, rows: Vec::new() };
+            return SourceResult { source: source.name, kind: source.kind, rows: Vec::new() };
         };
         let info = serde_json::from_value::<VkResolved>(resolved).ok();
-        let Some(info) = info else { return SourceResult { source: source.name, rows: Vec::new() } };
+        let Some(info) = info else { return SourceResult { source: source.name, kind: source.kind, rows: Vec::new() } };
         let Some(object_id) = info.object_id.filter(|value| *value > 0) else {
-            return SourceResult { source: source.name, rows: Vec::new() };
+            return SourceResult { source: source.name, kind: source.kind, rows: Vec::new() };
         };
         let owner_id = if info.kind.as_deref() == Some("group") { -object_id } else { object_id };
         let videos = self.vk_call("video.get", &[
@@ -468,7 +468,7 @@ impl DigestCollector {
             ("extended", "0".into()),
         ]).await;
         let Ok(videos) = videos else {
-            return SourceResult { source: source.name, rows: Vec::new() };
+            return SourceResult { source: source.name, kind: source.kind, rows: Vec::new() };
         };
         let items = serde_json::from_value::<VkVideoResponse>(videos)
             .ok().and_then(|response| response.items).unwrap_or_default();
@@ -501,7 +501,7 @@ impl DigestCollector {
                 fetched_at: Utc::now().to_rfc3339(),
             })
         }).collect();
-        SourceResult { source: source.name, rows }
+        SourceResult { source: source.name, kind: source.kind, rows }
     }
 
     pub(crate) async fn collect(&self) -> Result<Value, String> {
