@@ -31,7 +31,7 @@ All 14 listed functions were read from the connected Supabase project on 2026-12
 | `football-odds` v7 | Quota-aware odds retrieval, market normalization, internal-only storage | `odds_ingestion::collect_odds`; `/api/v1/internal/collectors/odds` |
 | `football-digest` v36 | RSS/Atom, ESPN news/video digest and content jobs | `digest_collector::collect`; `/api/v1/internal/digest/collect` |
 | `digest-summary` v26 | Digest summarization/local-AI queue handoff | `digest_summary::request_digest_summary`; `/api/v1/internal/digest/summary` |
-| `smart-deck-builder` v21 | Intent parsing, card/player discovery, City Football/historical paths, recovery/quota | Not yet ported |
+| `smart-deck-builder` v21 | Intent parsing, card/player discovery, City Football/historical paths, recovery/quota | `smart_deck_builder::build_smart_deck`; `/api/v1/internal/smart-deck/build` — Telegram validation, per-player quota, canonical catalogue filters, historical club/era selection, local job enqueue/poll/recovery, owner-scoped polling and active-card revalidation | First Rust vertical slice; CityFootball import and full Wikidata discovery/upsert parity remain outstanding |
 | `smart-deck-editorial` v4 | Deck editorial generation/cache and local-AI jobs | `smart_deck_editorial::request_editorial`; `/api/v1/internal/smart-deck/editorial` |
 | `assistant-bot` v28 | Private Telegram owner assistant, model fallback and repo-aware flows | Not yet ported |
 | `tg-pay` v38 | Telegram Stars payments, webhook validation, subscription grant, quiz flow | Not yet ported |
@@ -73,6 +73,7 @@ All internal routes below require the server-side `x-sherlock-internal-token`. S
 | `POST /api/v1/internal/digest/collect` | Dynamic RSS/Atom, ESPN News, YouTube, Rutube and VK collection | Dynamic source list in DB |
 | `POST /api/v1/internal/digest/summary` | Cache lookup and local digest-summary job enqueue | 8 topics, last 24h / results 48h |
 | `POST /api/v1/internal/smart-deck/editorial` | Validate canonical deck facts and enqueue local editorial job | At most 5 candidates / 128 cards |
+| `POST /api/v1/internal/smart-deck/build` | Telegram-authenticated build/poll with catalogue-backed candidates and historical-club fallback | 3–100 cards; owner-scoped jobs |
 | `POST /api/v1/internal/amateur/logo` | Telegram-signed, owner-only PNG/JPEG/WebP logo upload to public bucket | 256 KiB maximum |
 
 ## Acceptance and release boundary
