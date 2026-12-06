@@ -288,7 +288,7 @@ mod tests {
         MarketValueCard {
             id: id.into(),
             name: format!("Player {id}"),
-            transfermarkt_id: format!("{id}"),
+            transfermarkt_id: id.to_owned(),
             market_value_eur: value,
             market_value_at: valued_at.map(str::to_owned),
             market_value_checked_at: checked_at.map(str::to_owned),
@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn market_value_refresh_key_rotates_oldest_and_unchecked_values() {
-        let mut cards = vec![
+        let mut cards = [
             card("new", Some(2_000_000), Some("2026-11-01"), Some("2026-12-05T00:00:00Z")),
             card("old", Some(3_000_000), Some("2026-10-01"), Some("2026-12-01T00:00:00Z")),
             card("unchecked", None, None, None),
