@@ -29,6 +29,21 @@ pub struct ResourceDeposit {
     pub capacity: Option<u64>,
 }
 
+/// A canonical geographic node that owns natural resource stocks.
+/// Coordinates are integer microdegrees to keep the deterministic core free of
+/// floating-point geographic drift. A location may host more than one settlement.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Location {
+    pub id: EntityId,
+    pub name: String,
+    #[serde(default)]
+    pub latitude_microdegrees: Option<i32>,
+    #[serde(default)]
+    pub longitude_microdegrees: Option<i32>,
+    #[serde(default)]
+    pub resources: BTreeMap<ResourceKind, ResourceDeposit>,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Settlement {
     pub id: EntityId,
@@ -37,6 +52,10 @@ pub struct Settlement {
     pub food_stock: u64,
     pub food_production_per_tick: u64,
     pub food_consumption_per_person: u64,
+    /// Canonical location for this settlement. Natural deposits belong to that location.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location_id: Option<EntityId>,
+    /// Retained for old unlocated snapshots; located settlements keep this empty.
     pub deposits: BTreeMap<ResourceKind, ResourceDeposit>,
     /// Tradable stocks, separate from the subsistence food pool.
     #[serde(default)]
@@ -51,6 +70,8 @@ pub struct World {
     pub id: EntityId,
     pub seed: u64,
     pub tick: Tick,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub locations: BTreeMap<EntityId, Location>,
     pub settlements: BTreeMap<EntityId, Settlement>,
     pub event_log: Vec<WorldEvent>,
 }
@@ -58,6 +79,33 @@ pub struct World {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WorldEvent {
+    LocationEstablished {
+        location_id: EntityId,
+        name: String,
+        latitude_microdegrees: Option<i32>,
+        longitude_microdegrees: Option<i32>,
+    },
+    SettlementFounded {
+        settlement_id: EntityId,
+        name: String,
+        population: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        location_id: Option<EntityId>,
+    },
+    LocationResourceRegenerated {
+        location_id: EntityId,
+        kind: ResourceKind,
+        amount: u64,
+        resulting_stock: u64,
+    },
+    ResourceExtracted {
+        location_id: EntityId,
+        settlement_id: EntityId,
+        kind: ResourceKind,
+        quantity: u64,
+        location_stock_after: u64,
+        settlement_inventory_after: u64,
+    },
     WorldAdvanced {
         tick: Tick,
     },
@@ -98,7 +146,34 @@ pub enum WorldEvent {
 pub enum WorldError {
     EmptyWorldName,
     EmptySettlementName,
+    EmptyLocationName,
+    InvalidLocationCoordinates,
     ZeroPopulation,
+    DuplicateLocationId(EntityId),
+    MissingLocation(EntityId),
+    LocationIdMismatch {
+        map_id: EntityId,
+        location_id: EntityId,
+    },
+    InvalidLocationDeposit {
+        location_id: EntityId,
+        kind: ResourceKind,
+    },
+    SettlementHasLocalDepositsAtLocation {
+        settlement_id: EntityId,
+        location_id: EntityId,
+    },
+    SettlementNotAtLocation {
+        settlement_id: EntityId,
+        location_id: EntityId,
+    },
+    ZeroExtractionQuantity,
+    InsufficientLocationResource {
+        location_id: EntityId,
+        kind: ResourceKind,
+        required: u64,
+        available: u64,
+    },
     DuplicateSettlementId(EntityId),
     MissingSettlement(EntityId),
     FoodShortage {
@@ -137,9 +212,51 @@ impl World {
             id,
             seed,
             tick: 0,
+            locations: BTreeMap::new(),
             settlements: BTreeMap::new(),
             event_log: Vec::new(),
         }
+    }
+
+    pub fn add_location(&mut self, location: Location) -> Result<(), WorldError> {
+        if location.name.trim().is_empty() {
+            return Err(WorldError::EmptyLocationName);
+        }
+        if self.locations.contains_key(&location.id) || self.settlements.contains_key(&location.id)
+        {
+            return Err(WorldError::DuplicateLocationId(location.id));
+        }
+        if location.latitude_microdegrees.is_some() != location.longitude_microdegrees.is_some()
+            || location
+                .latitude_microdegrees
+                .is_some_and(|latitude| !(-90_000_000..=90_000_000).contains(&latitude))
+            || location
+                .longitude_microdegrees
+                .is_some_and(|longitude| !(-180_000_000..=180_000_000).contains(&longitude))
+        {
+            return Err(WorldError::InvalidLocationCoordinates);
+        }
+        for (key, deposit) in &location.resources {
+            if *key != deposit.kind
+                || deposit
+                    .capacity
+                    .is_some_and(|capacity| deposit.stock > capacity)
+            {
+                return Err(WorldError::InvalidLocationDeposit {
+                    location_id: location.id,
+                    kind: deposit.kind,
+                });
+            }
+        }
+        let event = WorldEvent::LocationEstablished {
+            location_id: location.id,
+            name: location.name.clone(),
+            latitude_microdegrees: location.latitude_microdegrees,
+            longitude_microdegrees: location.longitude_microdegrees,
+        };
+        self.locations.insert(location.id, location);
+        self.event_log.push(event);
+        Ok(())
     }
 
     pub fn add_settlement(&mut self, settlement: Settlement) -> Result<(), WorldError> {
@@ -149,8 +266,21 @@ impl World {
         if settlement.population == 0 {
             return Err(WorldError::ZeroPopulation);
         }
-        if self.settlements.contains_key(&settlement.id) {
+        if self.settlements.contains_key(&settlement.id)
+            || self.locations.contains_key(&settlement.id)
+        {
             return Err(WorldError::DuplicateSettlementId(settlement.id));
+        }
+        if let Some(location_id) = settlement.location_id {
+            if !self.locations.contains_key(&location_id) {
+                return Err(WorldError::MissingLocation(location_id));
+            }
+            if !settlement.deposits.is_empty() {
+                return Err(WorldError::SettlementHasLocalDepositsAtLocation {
+                    settlement_id: settlement.id,
+                    location_id,
+                });
+            }
         }
         for (key, deposit) in &settlement.deposits {
             if *key != deposit.kind || deposit.capacity.is_some_and(|cap| deposit.stock > cap) {
@@ -160,7 +290,14 @@ impl World {
                 });
             }
         }
+        let event = WorldEvent::SettlementFounded {
+            settlement_id: settlement.id,
+            name: settlement.name.clone(),
+            population: settlement.population,
+            location_id: settlement.location_id,
+        };
         self.settlements.insert(settlement.id, settlement);
+        self.event_log.push(event);
         Ok(())
     }
 
@@ -267,6 +404,76 @@ impl World {
         Ok(())
     }
 
+    /// Extract natural resources from a location into a settlement inventory.
+    /// Both stocks are changed atomically; the settlement must belong to the location.
+    pub fn extract_resource(
+        &mut self,
+        location_id: EntityId,
+        settlement_id: EntityId,
+        kind: ResourceKind,
+        quantity: u64,
+    ) -> Result<(), WorldError> {
+        if quantity == 0 {
+            return Err(WorldError::ZeroExtractionQuantity);
+        }
+        let settlement = self
+            .settlements
+            .get(&settlement_id)
+            .ok_or(WorldError::MissingSettlement(settlement_id))?;
+        if settlement.location_id != Some(location_id) {
+            return Err(WorldError::SettlementNotAtLocation {
+                settlement_id,
+                location_id,
+            });
+        }
+        let available = self
+            .locations
+            .get(&location_id)
+            .ok_or(WorldError::MissingLocation(location_id))?
+            .resources
+            .get(&kind)
+            .map(|deposit| deposit.stock)
+            .unwrap_or(0);
+        if available < quantity {
+            return Err(WorldError::InsufficientLocationResource {
+                location_id,
+                kind,
+                required: quantity,
+                available,
+            });
+        }
+        let next_location_stock = available
+            .checked_sub(quantity)
+            .ok_or(WorldError::ArithmeticOverflow)?;
+        let current_inventory = settlement.inventory.get(&kind).copied().unwrap_or(0);
+        let next_inventory = current_inventory
+            .checked_add(quantity)
+            .ok_or(WorldError::ArithmeticOverflow)?;
+
+        let mut next = self.clone();
+        let deposit = next
+            .locations
+            .get_mut(&location_id)
+            .and_then(|location| location.resources.get_mut(&kind))
+            .ok_or(WorldError::MissingLocation(location_id))?;
+        deposit.stock = next_location_stock;
+        next.settlements
+            .get_mut(&settlement_id)
+            .ok_or(WorldError::MissingSettlement(settlement_id))?
+            .inventory
+            .insert(kind, next_inventory);
+        next.event_log.push(WorldEvent::ResourceExtracted {
+            location_id,
+            settlement_id,
+            kind,
+            quantity,
+            location_stock_after: next_location_stock,
+            settlement_inventory_after: next_inventory,
+        });
+        *self = next;
+        Ok(())
+    }
+
     /// Advance one coarse-grained world tick in stable entity/resource order.
     ///
     /// The operation is atomic: if any settlement cannot meet food consumption
@@ -318,6 +525,7 @@ impl World {
                 });
             }
 
+            // Compatibility path for snapshots created before resource locations.
             for deposit in settlement.deposits.values_mut() {
                 let before = deposit.stock;
                 let regenerated_stock = deposit
@@ -339,6 +547,31 @@ impl World {
             }
         }
 
+        // Natural resource flows belong to locations, not settlements. A shared
+        // location regenerates once per tick, independent of settlement count.
+        for location in next.locations.values_mut() {
+            for deposit in location.resources.values_mut() {
+                let before = deposit.stock;
+                let regenerated_stock = deposit
+                    .stock
+                    .checked_add(deposit.regeneration_per_tick)
+                    .ok_or(WorldError::ArithmeticOverflow)?;
+                deposit.stock = deposit.capacity.map_or(regenerated_stock, |capacity| {
+                    regenerated_stock.min(capacity)
+                });
+                let regenerated = deposit.stock - before;
+                if regenerated > 0 {
+                    next.event_log
+                        .push(WorldEvent::LocationResourceRegenerated {
+                            location_id: location.id,
+                            kind: deposit.kind,
+                            amount: regenerated,
+                            resulting_stock: deposit.stock,
+                        });
+                }
+            }
+        }
+
         next.tick = next_tick;
         next.event_log
             .push(WorldEvent::WorldAdvanced { tick: next_tick });
@@ -347,6 +580,42 @@ impl World {
     }
 
     pub fn validate(&self) -> Result<(), WorldError> {
+        for (map_id, location) in &self.locations {
+            if *map_id != location.id {
+                return Err(WorldError::LocationIdMismatch {
+                    map_id: *map_id,
+                    location_id: location.id,
+                });
+            }
+            if self.settlements.contains_key(map_id) {
+                return Err(WorldError::DuplicateLocationId(*map_id));
+            }
+            if location.name.trim().is_empty() {
+                return Err(WorldError::EmptyLocationName);
+            }
+            if location.latitude_microdegrees.is_some() != location.longitude_microdegrees.is_some()
+                || location
+                    .latitude_microdegrees
+                    .is_some_and(|latitude| !(-90_000_000..=90_000_000).contains(&latitude))
+                || location
+                    .longitude_microdegrees
+                    .is_some_and(|longitude| !(-180_000_000..=180_000_000).contains(&longitude))
+            {
+                return Err(WorldError::InvalidLocationCoordinates);
+            }
+            for (key, deposit) in &location.resources {
+                if *key != deposit.kind
+                    || deposit
+                        .capacity
+                        .is_some_and(|capacity| deposit.stock > capacity)
+                {
+                    return Err(WorldError::InvalidLocationDeposit {
+                        location_id: location.id,
+                        kind: deposit.kind,
+                    });
+                }
+            }
+        }
         for (map_id, settlement) in &self.settlements {
             if *map_id != settlement.id {
                 return Err(WorldError::SettlementIdMismatch {
@@ -359,6 +628,17 @@ impl World {
             }
             if settlement.population == 0 {
                 return Err(WorldError::ZeroPopulation);
+            }
+            if let Some(location_id) = settlement.location_id {
+                if !self.locations.contains_key(&location_id) {
+                    return Err(WorldError::MissingLocation(location_id));
+                }
+                if !settlement.deposits.is_empty() {
+                    return Err(WorldError::SettlementHasLocalDepositsAtLocation {
+                        settlement_id: settlement.id,
+                        location_id,
+                    });
+                }
             }
             for (key, deposit) in &settlement.deposits {
                 if *key != deposit.kind || deposit.capacity.is_some_and(|cap| deposit.stock > cap) {
@@ -385,6 +665,7 @@ mod tests {
             food_stock,
             food_production_per_tick: production,
             food_consumption_per_person: 1,
+            location_id: None,
             inventory: BTreeMap::new(),
             treasury_balance: 0,
             deposits: BTreeMap::from([(
@@ -591,6 +872,117 @@ mod tests {
                 kind: ResourceKind::Iron
             })
         ));
+        assert!(world.settlements.is_empty());
+    }
+
+    #[test]
+    fn locations_own_resources_and_shared_locations_regenerate_once() {
+        let mut world = World::new(1, 21);
+        world
+            .add_location(Location {
+                id: 90,
+                name: "River valley".into(),
+                latitude_microdegrees: Some(55_750_000),
+                longitude_microdegrees: Some(37_620_000),
+                resources: BTreeMap::from([(
+                    ResourceKind::Iron,
+                    ResourceDeposit {
+                        kind: ResourceKind::Iron,
+                        stock: 5,
+                        regeneration_per_tick: 2,
+                        capacity: Some(8),
+                    },
+                )]),
+            })
+            .unwrap();
+        let mut first = settlement(1, 10, 5);
+        first.location_id = Some(90);
+        first.deposits.clear();
+        let mut second = settlement(2, 10, 5);
+        second.location_id = Some(90);
+        second.deposits.clear();
+        world.add_settlement(first).unwrap();
+        world.add_settlement(second).unwrap();
+
+        world.advance_tick().unwrap();
+
+        assert_eq!(world.locations[&90].resources[&ResourceKind::Iron].stock, 7);
+        let regen_events = world
+            .event_log
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    WorldEvent::LocationResourceRegenerated {
+                        location_id: 90,
+                        kind: ResourceKind::Iron,
+                        amount: 2,
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(regen_events, 1, "shared locations regenerate once per tick");
+    }
+
+    #[test]
+    fn extraction_is_atomic_and_requires_a_linked_settlement() {
+        let mut world = World::new(1, 22);
+        world
+            .add_location(Location {
+                id: 90,
+                name: "Iron ridge".into(),
+                latitude_microdegrees: None,
+                longitude_microdegrees: None,
+                resources: BTreeMap::from([(
+                    ResourceKind::Iron,
+                    ResourceDeposit {
+                        kind: ResourceKind::Iron,
+                        stock: 5,
+                        regeneration_per_tick: 0,
+                        capacity: Some(5),
+                    },
+                )]),
+            })
+            .unwrap();
+        let mut town = settlement(1, 10, 5);
+        town.location_id = Some(90);
+        town.deposits.clear();
+        world.add_settlement(town).unwrap();
+        let before = world.clone();
+        assert!(matches!(
+            world.extract_resource(90, 1, ResourceKind::Iron, 6),
+            Err(WorldError::InsufficientLocationResource { .. })
+        ));
+        assert_eq!(world, before);
+
+        world
+            .extract_resource(90, 1, ResourceKind::Iron, 3)
+            .unwrap();
+        assert_eq!(world.locations[&90].resources[&ResourceKind::Iron].stock, 2);
+        assert_eq!(world.settlements[&1].inventory[&ResourceKind::Iron], 3);
+    }
+
+    #[test]
+    fn invalid_geography_and_orphan_settlements_are_rejected() {
+        let mut world = World::new(1, 23);
+        assert_eq!(
+            world.add_location(Location {
+                id: 90,
+                name: "Impossible latitude".into(),
+                latitude_microdegrees: Some(90_000_001),
+                longitude_microdegrees: Some(0),
+                resources: BTreeMap::new(),
+            }),
+            Err(WorldError::InvalidLocationCoordinates)
+        );
+        let mut town = settlement(1, 10, 5);
+        town.location_id = Some(404);
+        assert_eq!(
+            world.add_settlement(town),
+            Err(WorldError::MissingLocation(404))
+        );
+        assert!(world.locations.is_empty());
         assert!(world.settlements.is_empty());
     }
 
