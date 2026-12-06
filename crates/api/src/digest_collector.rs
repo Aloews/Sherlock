@@ -683,13 +683,11 @@ fn decode_entities(value: &str) -> String {
 }
 
 fn strip_tags(value: &str) -> String {
+    let cdata = Regex::new(r"(?is)<!\[CDATA\[(.*?)\]\]>").expect("static regex");
+    let unwrapped = cdata.replace_all(value, "$1");
     let tags = Regex::new(r"(?s)<[^>]*>").expect("static regex");
-    let plain = tags.replace_all(value, " ");
-    let mut text = decode_entities(&plain);
-    let escaped_cdata = Regex::new(r"(?s)^<!\[CDATA\[(.*?)\]\]>$").expect("static regex");
-    if let Some(captures) = escaped_cdata.captures(text.trim()) {
-        text = captures.get(1).map(|value| value.as_str()).unwrap_or("").to_owned();
-    }
+    let plain = tags.replace_all(&unwrapped, " ");
+    let text = decode_entities(&plain);
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
