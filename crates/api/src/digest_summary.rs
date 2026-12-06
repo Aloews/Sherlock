@@ -19,7 +19,7 @@ pub(crate) struct DigestSummaryRequest {
     pub request_id: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 struct DigestResult {
     sport_key: String,
     home_team: String,
