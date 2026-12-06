@@ -239,19 +239,6 @@ async fn run_photo_qid(
 
     // P27 is deliberately not collapsed: multi-citizenship is not a safe
     // basis for writing one country to the card.
-    let mut identifiers = json!({
-        "card_id": card.id,
-        "qid": if card.wikidata_qid.as_deref().is_none_or(|value| value.trim().is_empty()) {
-            Some(qid.to_owned())
-        } else {
-            None
-        },
-        "transfermarkt_id": if card.transfermarkt_id.as_deref().is_none_or(|value| value.trim().is_empty()) {
-            entity.transfermarkt_id.clone()
-        } else {
-            None
-        },
-    });
     if card.wikidata_qid.as_deref().is_none_or(|value| value.trim().is_empty())
         || (card.transfermarkt_id.as_deref().is_none_or(|value| value.trim().is_empty())
             && entity.transfermarkt_id.is_some())
@@ -288,7 +275,7 @@ async fn run_photo_qid(
                 "cards",
                 &query(&[
                     ("id", format!("eq.{}", card.id)),
-                    ("name_en", "is.null".into()),
+                    ("or", "(name_en.is.null,name_en.eq.)".into()),
                 ]),
                 &json!({ "name_en": value }),
             ).await?;
