@@ -2,6 +2,7 @@ mod forecast_pipeline;
 mod football_ingestion;
 mod espn_ingestion;
 mod digest_summary;
+mod digest_collector;
 mod odds_ingestion;
 mod market_value;
 mod profile_backfill;
@@ -42,6 +43,7 @@ struct ApiState {
     football_ingestion: Option<football_ingestion::FootballIngestion>,
     espn_ingestion: Option<espn_ingestion::EspnIngestion>,
     odds_ingestion: Option<odds_ingestion::OddsIngestion>,
+    digest_collector: Option<digest_collector::DigestCollector>,
 }
 
 #[derive(Serialize)]
@@ -63,6 +65,7 @@ async fn source_status(State(state): State<ApiState>) -> Json<Value> {
         "the_odds_api": { "configured": state.football_ingestion.is_some() },
         "espn": { "configured": state.espn_ingestion.is_some(), "base_url": "https://site.api.espn.com/apis/site/v2/sports/soccer" },
         "the_odds_api_quotes": { "configured": state.odds_ingestion.is_some() },
+        "football_digest": { "configured": state.digest_collector.is_some() },
         "supabase": {
             "configured": state.supabase.is_some()
         }
@@ -255,6 +258,17 @@ async fn digest_summary(
     let status = StatusCode::from_u16(status)
         .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
     Ok((status, Json(body)))
+}
+
+async fn digest_collect(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    let collector = state.digest_collector.as_ref()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "Supabase is not configured on the Rust API".into()))?;
+    collector.collect().await.map(Json)
+        .map_err(|error| (StatusCode::BAD_GATEWAY, error))
 }
 
 #[derive(Deserialize)]
@@ -487,6 +501,16 @@ fn build_state() -> Result<ApiState, Box<dyn std::error::Error>> {
         ),
         _ => None,
     };
+    let youtube_key = env::var("YOUTUBE_API_KEY").ok();
+    let vk_token = env::var("VK_SERVICE_TOKEN").ok();
+    let digest_collector = match supabase.as_ref() {
+        Some(db) => Some(digest_collector::DigestCollector::new(
+            db.clone(),
+            youtube_key.as_deref(),
+            vk_token.as_deref(),
+        ).map_err(std::io::Error::other)?),
+        None => None,
+    };
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(60))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
@@ -510,6 +534,7 @@ fn build_state() -> Result<ApiState, Box<dyn std::error::Error>> {
         football_ingestion,
         espn_ingestion,
         odds_ingestion,
+        digest_collector,
         http,
         soccerwiki: SoccerWikiClient::new(contact.as_deref()).map_err(std::io::Error::other)?,
         transfermarkt: TransfermarktClient::new(contact.as_deref()).map_err(std::io::Error::other)?,
@@ -542,6 +567,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/internal/collectors/espn/national-fixtures", post(espn_national_fixtures))
         .route("/api/v1/internal/collectors/odds", post(odds_refresh))
         .route("/api/v1/internal/digest/summary", post(digest_summary))
+        .route("/api/v1/internal/digest/collect", post(digest_collect))
         .route("/api/v1/internal/forecasts/cycle", post(forecast_cycle))
         .route("/api/v1/internal/collectors/transfermarkt/market-values", post(transfermarkt_market_value_refresh))
         .route("/api/v1/internal/profile-backfill/process", post(profile_backfill_process))
