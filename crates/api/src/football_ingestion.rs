@@ -284,8 +284,16 @@ impl FootballIngestion {
 
         // Settlement is intentionally invoked even with zero score rows: a
         // prior run may have stored the result but failed before settlement.
-        let settled = self.db.rpc::<i64>("settle_predictions", &json!({})).await
-            .unwrap_or(0).max(0) as usize;
+        let (settled, settlement_error) = match self.db.rpc::<i64>("settle_predictions", &json!({})).await {
+            Ok(count) => (count.max(0) as usize, None),
+            Err(error) => {
+                failures.push(json!({
+                    "source": "settle_predictions",
+                    "reason": error,
+                }));
+                (0, Some("settlement_failed"))
+            }
+        };
 
         Ok(json!({
             "sports": sports.len(),
@@ -295,6 +303,7 @@ impl FootballIngestion {
             "credits_spent": spent,
             "scored": written,
             "settled": settled,
+            "settlement_error": settlement_error,
             "failures": failures,
             "credits_left": self.credits_left().await,
         }))
