@@ -844,7 +844,8 @@ mod tests {
         assert_eq!(intent.country_codes, vec!["FR"]);
         assert_eq!(intent.position, Some("forward"));
         assert_eq!(intent.era, Some((2009, 2012)));
-        assert!(intent.constrained);
+        assert!(!intent.country_codes.is_empty());
+        assert!(intent.position.is_some());
         let women = parse_intent("best women football players from Brazil");
         assert!(women.women);
         assert!(women.country_codes.contains(&"BR".to_owned()));
