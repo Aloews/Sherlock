@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 const OUTCOMES: [Outcome; 3] = [Outcome::Home, Outcome::Draw, Outcome::Away];
 const LAMBDAS: [f64; 5] = [0.01, 0.1, 1.0, 10.0, 100.0];
-const K_FORM_GRID: [f64; 7] = [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0];
+const K_FORM_GRID: [f64; 6] = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0];
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "UPPERCASE")]
