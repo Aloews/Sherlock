@@ -68,9 +68,25 @@ async fn read_card(db: &SupabaseRest, card_id: &str) -> Result<CardProfile, Stri
     rows.into_iter().next().ok_or_else(|| format!("profile card {card_id} was not found"))
 }
 
+fn trusted_image_host(host: &str) -> bool {
+    matches!(
+        host.to_ascii_lowercase().as_str(),
+        "img.a.transfermarkt.technology"
+            | "tmssl.akamaized.net"
+            | "cdn.soccerwiki.org"
+            | "commons.wikimedia.org"
+            | "upload.wikimedia.org"
+    )
+}
+
 fn usable_url(value: &str) -> bool {
     let Ok(url) = reqwest::Url::parse(value.trim()) else { return false };
-    if url.scheme() != "https" || url.host_str().is_none() {
+    let Some(host) = url.host_str() else { return false };
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || !trusted_image_host(host)
+    {
         return false;
     }
     let path = url.path().to_ascii_lowercase();
