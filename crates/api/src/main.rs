@@ -1,6 +1,7 @@
 mod forecast_pipeline;
 mod football_ingestion;
 mod espn_ingestion;
+mod digest_summary;
 mod odds_ingestion;
 mod market_value;
 mod profile_backfill;
@@ -239,6 +240,21 @@ async fn odds_refresh(
         .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "Supabase or ODDS_API_KEY is not configured on the Rust API".into()))?;
     ingestion.collect_odds().await
         .map(Json).map_err(|error| (StatusCode::BAD_GATEWAY, error))
+}
+
+async fn digest_summary(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<digest_summary::DigestSummaryRequest>,
+) -> Result<(StatusCode, Json<Value>), (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    let db = state.supabase.as_ref()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "Supabase is not configured on the Rust API".into()))?;
+    let (status, body) = digest_summary::request_digest_summary(db, request)
+        .await.map_err(|error| (StatusCode::BAD_GATEWAY, error))?;
+    let status = StatusCode::from_u16(status)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    Ok((status, Json(body)))
 }
 
 #[derive(Deserialize)]
@@ -525,6 +541,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/internal/collectors/espn/club-scores", post(espn_club_scores))
         .route("/api/v1/internal/collectors/espn/national-fixtures", post(espn_national_fixtures))
         .route("/api/v1/internal/collectors/odds", post(odds_refresh))
+        .route("/api/v1/internal/digest/summary", post(digest_summary))
         .route("/api/v1/internal/forecasts/cycle", post(forecast_cycle))
         .route("/api/v1/internal/collectors/transfermarkt/market-values", post(transfermarkt_market_value_refresh))
         .route("/api/v1/internal/profile-backfill/process", post(profile_backfill_process))
