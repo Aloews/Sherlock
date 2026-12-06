@@ -37,7 +37,7 @@ All 14 listed functions were read from the connected Supabase project on 2026-12
 | `tg-pay` v38 | Telegram Stars payments, webhook validation, subscription grant, quiz flow | Not yet ported |
 | `live-streams` v20 | Official channel/live stream discovery and digest source use | Not yet ported |
 | `livekit-token` v38 | Voice-provider token issuance (LiveKit/Daily/Agora) | Not yet ported |
-| `amateur-logo` v4 | Telegram-authenticated logo upload/generation and ownership RPC | Not yet ported |
+| `amateur-logo` v4 | Telegram-authenticated logo upload/generation and ownership RPC | `amateur_logo::upload_amateur_logo`; `/api/v1/internal/amateur/logo` — HMAC validated via DB, owner preflight before upload, content signature and size checks, `amateur_set_logo` final CAS-like ownership check |
 | `product-factory-llm-proxy` v3 | Factory-only Anthropic proxy with GitHub-owner authorization | Not a Sherlock football runtime function |
 
 ## Scheduled workflows and background workers
@@ -73,6 +73,7 @@ All internal routes below require the server-side `x-sherlock-internal-token`. S
 | `POST /api/v1/internal/digest/collect` | Dynamic RSS/Atom, ESPN News, YouTube, Rutube and VK collection | Dynamic source list in DB |
 | `POST /api/v1/internal/digest/summary` | Cache lookup and local digest-summary job enqueue | 8 topics, last 24h / results 48h |
 | `POST /api/v1/internal/smart-deck/editorial` | Validate canonical deck facts and enqueue local editorial job | At most 5 candidates / 128 cards |
+| `POST /api/v1/internal/amateur/logo` | Telegram-signed, owner-only PNG/JPEG/WebP logo upload to public bucket | 256 KiB maximum |
 
 ## Acceptance and release boundary
 
