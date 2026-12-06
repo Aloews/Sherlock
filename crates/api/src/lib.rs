@@ -23,7 +23,7 @@ pub struct AppState {
     actor_id: Arc<str>,
     telegram_bot_token: Option<Arc<str>>,
     allowed_origin: Option<HeaderValue>,
-
+}
 
 impl AppState {
     pub fn new(
