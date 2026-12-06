@@ -137,7 +137,7 @@ fn postgrest_in_filter(values: &BTreeSet<String>) -> String {
         return String::new();
     }
     let quoted = values.iter().map(|value| {
-        format!("\\"{}\\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+        format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
     }).collect::<Vec<_>>().join(",");
     format!("in.({quoted})")
 }
