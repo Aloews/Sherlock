@@ -259,3 +259,62 @@ pub(crate) async fn refresh_market_values(
         "checked_at_cutoff": started_at,
     }))
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn card(
+        id: &str,
+        value: Option<i64>,
+        valued_at: Option<&str>,
+        checked_at: Option<&str>,
+    ) -> MarketValueCard {
+        MarketValueCard {
+            id: id.into(),
+            name: format!("Player {id}"),
+            transfermarkt_id: format!("{id}"),
+            market_value_eur: value,
+            market_value_at: valued_at.map(str::to_owned),
+            market_value_checked_at: checked_at.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn market_value_refresh_keeps_the_high_value_daily_cohort_first() {
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-06T12:00:00Z")
+            .unwrap().with_timezone(&chrono::Utc);
+        let cards = vec![
+            card("1", Some(30_000_000), Some("2026-12-01"), Some("2026-12-06T00:00:00Z")),
+            card("2", Some(80_000_000), Some("2026-11-01"), Some("2026-12-05T00:00:00Z")),
+            card("3", Some(1_000_000), Some("2026-10-01"), None),
+            card("4", None, None, Some("2026-12-05T00:00:00Z")),
+        ];
+        let selected = select_candidates(cards, 3, now);
+        let ids: Vec<_> = selected.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(ids, vec!["2", "3", "4"]);
+    }
+
+    #[test]
+    fn market_value_refresh_key_rotates_oldest_and_unchecked_values() {
+        let mut cards = vec![
+            card("new", Some(2_000_000), Some("2026-11-01"), Some("2026-12-05T00:00:00Z")),
+            card("old", Some(3_000_000), Some("2026-10-01"), Some("2026-12-01T00:00:00Z")),
+            card("unchecked", None, None, None),
+        ];
+        cards.sort_by_key(market_value_refresh_key);
+        let ids: Vec<_> = cards.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(ids, vec!["unchecked", "old", "new"]);
+    }
+
+    #[test]
+    fn twenty_hour_priority_cooldown_does_not_starve_the_catalogue() {
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-06T12:00:00Z")
+            .unwrap().with_timezone(&chrono::Utc);
+        let recent = card("recent", Some(100_000_000), Some("2026-12-01"), Some("2026-12-06T01:00:00Z"));
+        let stale = card("stale", Some(30_000_000), Some("2026-12-01"), Some("2026-12-05T01:00:00Z"));
+        assert!(checked_recently(&recent, now));
+        assert!(!checked_recently(&stale, now));
+    }
+}
