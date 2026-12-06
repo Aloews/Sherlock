@@ -261,8 +261,11 @@ impl DigestCollector {
     async fn fetch_api_text(&self, url: reqwest::Url) -> Option<String> {
         let response = match self.api_http.get(url).send().await {
             Ok(response) => response,
-            Err(error) => {
-                tracing::warn!(error = %error, "digest provider API request failed");
+            Err(_) => {
+                // The URL may contain a YouTube API key or VK service token.
+                // Never include reqwest's error string in logs because it can
+                // include the full credential-bearing request URL.
+                tracing::warn!("digest provider API request failed");
                 return None;
             }
         };
