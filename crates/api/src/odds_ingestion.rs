@@ -1,5 +1,4 @@
 use crate::supabase::SupabaseRest;
-use chrono::Datelike;
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -477,34 +476,34 @@ fn rows_for_markets(
     ) else { return Vec::new() };
     let mut rows = Vec::new();
     for bookmaker in event.bookmakers.iter().flatten() {
-            let Some(bookmaker_key) = bookmaker.key.as_deref() else { continue };
-            for market in bookmaker.markets.iter().flatten() {
-                let Some(market_key) = market.key.as_deref() else { continue };
-                if !markets.iter().any(|supported| supported == market_key) {
+        let Some(bookmaker_key) = bookmaker.key.as_deref() else { continue };
+        for market in bookmaker.markets.iter().flatten() {
+            let Some(market_key) = market.key.as_deref() else { continue };
+            if !markets.iter().any(|supported| supported == market_key) {
+                continue;
+            }
+            for outcome in market.outcomes.iter().flatten() {
+                let Some(price) = outcome.price.filter(|price| price.is_finite() && *price > 1.0) else {
                     continue;
-                }
-                for outcome in market.outcomes.iter().flatten() {
-                    let Some(price) = outcome.price.filter(|price| price.is_finite() && *price > 1.0) else {
-                        continue;
-                    };
-                    let Some(key) = outcome_key(market_key, outcome, home, away) else { continue };
-                    let name = outcome.name.as_deref().unwrap_or("").trim();
-                    let point = outcome.point.filter(|point| point.is_finite()).unwrap_or(0.0);
-                    rows.push(json!({
-                        "fixture_id": id,
-                        "taken_at": taken_at,
-                        "provider": "the-odds-api",
-                        "bookmaker": bookmaker_key,
-                        "region": region,
-                        "market_key": market_key,
-                        "outcome_key": key,
-                        "outcome_name": name,
-                        "point": point,
-                        "price": price,
-                    }));
-                }
+                };
+                let Some(key) = outcome_key(market_key, outcome, home, away) else { continue };
+                let name = outcome.name.as_deref().unwrap_or("").trim();
+                let point = outcome.point.filter(|point| point.is_finite()).unwrap_or(0.0);
+                rows.push(json!({
+                    "fixture_id": id,
+                    "taken_at": taken_at,
+                    "provider": "the-odds-api",
+                    "bookmaker": bookmaker_key,
+                    "region": region,
+                    "market_key": market_key,
+                    "outcome_key": key,
+                    "outcome_name": name,
+                    "point": point,
+                    "price": price,
+                }));
             }
         }
+    }
     rows
 }
 
