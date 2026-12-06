@@ -550,7 +550,7 @@ mod tests {
     #[test]
     fn platt_calibration_is_chronological_and_constant_scores_are_stable() {
         let samples: Vec<_> = (0..100).map(|index| CalibrationSample {
-            confidence: if index % 2 == 0 { 0.7 } else { 0.7 },
+            confidence: 0.7,
             correct: index % 3 != 0,
         }).collect();
         let fitted = fit_platt(&samples).unwrap();
