@@ -133,6 +133,51 @@ impl SupabaseRest {
         ).await
     }
 
+    pub(crate) async fn upload_storage_object(
+        &self,
+        bucket: &str,
+        object_path: &str,
+        content_type: &str,
+        bytes: Vec<u8>,
+    ) -> Result<(), String> {
+        let valid_segment = |value: &str| {
+            !value.trim().is_empty()
+                && value.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
+                && value != "."
+                && value != ".."
+        };
+        if !valid_segment(bucket)
+            || object_path.is_empty()
+            || object_path.starts_with('/')
+            || object_path.split('/').any(|segment| !valid_segment(segment))
+            || object_path.contains("..")
+        {
+            return Err("invalid Storage bucket or object path".into());
+        }
+        let url = format!("{}/storage/v1/object/{bucket}/{object_path}", self.base_url);
+        let mut request = self.client
+            .post(url)
+            .header("apikey", self.service_key.as_ref())
+            .header(reqwest::header::CONTENT_TYPE, content_type)
+            .header("x-upsert", "true")
+            .body(bytes);
+        if self.service_key.starts_with("eyJ") {
+            request = request.bearer_auth(self.service_key.as_ref());
+        }
+        let response = request.send().await
+            .map_err(|error| format!("Supabase Storage upload transport failed: {error}"))?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.text().await.unwrap_or_default()
+                .replace(self.service_key.as_ref(), "[REDACTED]");
+            return Err(format!(
+                "Supabase Storage upload returned HTTP {status}: {}",
+                body.chars().take(1000).collect::<String>()
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) async fn insert_ignore(
         &self,
         table: &str,
