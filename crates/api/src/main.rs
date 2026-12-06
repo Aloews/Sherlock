@@ -1,3 +1,7 @@
+mod forecast_pipeline;
+mod profile_backfill;
+mod supabase;
+
 use axum::{
     body::Body,
     extract::{Path, Query, State},
@@ -17,6 +21,7 @@ use sherlock_football_data::{
     },
 };
 use std::{env, net::SocketAddr, sync::Arc, time::Duration};
+use supabase::SupabaseRest;
 use tokio::net::TcpListener;
 use tower_http::trace::TraceLayer;
 
@@ -28,6 +33,7 @@ struct ApiState {
     soccerwiki: SoccerWikiClient,
     transfermarkt: TransfermarktClient,
     wikidata: WikidataClient,
+    supabase: Option<SupabaseRest>,
 }
 
 #[derive(Serialize)]
@@ -47,7 +53,7 @@ async fn source_status(State(state): State<ApiState>) -> Json<Value> {
         "wikidata": { "configured": true, "api_base_url": "https://www.wikidata.org/w/api.php" },
         "juice": { "configured": state.juice_api_key.is_some(), "base_url": "https://api.tryjuice.ai/v1" },
         "supabase": {
-            "configured": env::var("SUPABASE_URL").is_ok() && env::var("SUPABASE_SERVICE_KEY").is_ok()
+            "configured": state.supabase.is_some()
         }
     }))
 }
@@ -155,6 +161,74 @@ async fn forecast_train_evaluate(
 ) -> Result<Json<ForecastFit>, (StatusCode, String)> {
     require_internal(&headers, &state)?;
     ForecastModel::fit(&rows).map(Json).map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e))
+}
+
+#[derive(Deserialize)]
+struct BatchRequest {
+    #[serde(default = "default_profile_batch")]
+    limit: i32,
+}
+fn default_profile_batch() -> i32 { 10 }
+
+async fn profile_backfill_process(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<BatchRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    let db = state.supabase.as_ref()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "Supabase is not configured on the Rust API".into()))?;
+    profile_backfill::process_profile_backfill(
+        db, &state.http, &state.transfermarkt, &state.wikidata, request.limit,
+    ).await.map(Json).map_err(|error| (StatusCode::BAD_GATEWAY, error))
+}
+
+async fn soccerwiki_refresh_country(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Path(code): Path<String>,
+    Json(request): Json<BatchRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    let db = state.supabase.as_ref()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "Supabase is not configured on the Rust API".into()))?;
+    profile_backfill::refresh_soccerwiki_country(
+        db, &state.soccerwiki, &code, request.limit,
+    ).await.map(Json).map_err(|error| (StatusCode::BAD_GATEWAY, error))
+}
+
+async fn soccerwiki_refresh_details(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<BatchRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    let db = state.supabase.as_ref()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "Supabase is not configured on the Rust API".into()))?;
+    profile_backfill::refresh_soccerwiki_player_details(
+        db, &state.soccerwiki, request.limit,
+    ).await.map(Json).map_err(|error| (StatusCode::BAD_GATEWAY, error))
+}
+
+#[derive(Deserialize)]
+struct ForecastCycleRequest {
+    #[serde(default = "default_forecast_limit")]
+    limit: i32,
+    #[serde(default)]
+    train: bool,
+}
+fn default_forecast_limit() -> i32 { 50 }
+
+async fn forecast_cycle(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<ForecastCycleRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    let db = state.supabase.as_ref()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "Supabase is not configured on the Rust API".into()))?;
+    forecast_pipeline::run_forecast_cycle(db, request.limit, request.train)
+        .await.map(Json).map_err(|error| (StatusCode::UNPROCESSABLE_ENTITY, error))
 }
 
 const SHERLOCK_DESIGN_BRIEF: &str = r#"
@@ -271,10 +345,20 @@ fn build_state() -> Result<ApiState, Box<dyn std::error::Error>> {
     let contact = env::var("SHERLOCK_CONTACT").ok();
     let internal_token = env::var("SHERLOCK_INTERNAL_TOKEN").ok().filter(|v| !v.trim().is_empty()).map(Arc::<str>::from);
     let juice_api_key = env::var("JUICE_API_KEY").ok().filter(|v| !v.trim().is_empty()).map(Arc::<str>::from);
+    let supabase_url = env::var("SUPABASE_URL").ok().filter(|v| !v.trim().is_empty());
+    let supabase_key = env::var("SUPABASE_SERVICE_KEY")
+        .or_else(|_| env::var("SUPABASE_SERVICE_ROLE_KEY"))
+        .or_else(|_| env::var("SUPABASE_KEY"))
+        .ok().filter(|v| !v.trim().is_empty());
+    let supabase = match (supabase_url.as_deref(), supabase_key.as_deref()) {
+        (Some(url), Some(key)) => Some(SupabaseRest::new(url, key).map_err(std::io::Error::other)?),
+        _ => None,
+    };
     let http = reqwest::Client::builder().timeout(Duration::from_secs(60)).build()?;
     Ok(ApiState {
         internal_token,
         juice_api_key,
+        supabase,
         http,
         soccerwiki: SoccerWikiClient::new(contact.as_deref()).map_err(std::io::Error::other)?,
         transfermarkt: TransfermarktClient::new(contact.as_deref()).map_err(std::io::Error::other)?,
@@ -302,6 +386,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/internal/providers/wikidata/entities/{qid}", get(wikidata_entity))
         .route("/api/v1/internal/providers/wikidata/search", get(wikidata_search))
         .route("/api/v1/internal/forecasts/train-evaluate", post(forecast_train_evaluate))
+        .route("/api/v1/internal/forecasts/cycle", post(forecast_cycle))
+        .route("/api/v1/internal/profile-backfill/process", post(profile_backfill_process))
+        .route("/api/v1/internal/collectors/soccerwiki/countries/{code}/squads", post(soccerwiki_refresh_country))
+        .route("/api/v1/internal/collectors/soccerwiki/player-details", post(soccerwiki_refresh_details))
         .route("/api/v1/internal/design/generations", post(juice_create_generation))
         .route("/api/v1/internal/design/generations/{id}", get(juice_get_generation))
         .route("/api/v1/internal/design/generations/{id}/html", get(juice_get_generation_html))
