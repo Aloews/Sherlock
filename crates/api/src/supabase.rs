@@ -23,6 +23,7 @@ impl SupabaseRest {
         let client = Client::builder()
             .timeout(std::time::Duration::from_secs(90))
             .pool_idle_timeout(std::time::Duration::from_secs(90))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| format!("Supabase HTTP client setup failed: {error}"))?;
         Ok(Self {
