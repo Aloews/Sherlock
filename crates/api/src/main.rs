@@ -1,4 +1,5 @@
 mod forecast_pipeline;
+mod market_value;
 mod profile_backfill;
 mod supabase;
 
@@ -231,6 +232,18 @@ async fn forecast_cycle(
         .await.map(Json).map_err(|error| (StatusCode::UNPROCESSABLE_ENTITY, error))
 }
 
+async fn transfermarkt_market_value_refresh(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<BatchRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    let db = state.supabase.as_ref()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "Supabase is not configured on the Rust API".into()))?;
+    market_value::refresh_market_values(db, &state.transfermarkt, request.limit)
+        .await.map(Json).map_err(|error| (StatusCode::BAD_GATEWAY, error))
+}
+
 const SHERLOCK_DESIGN_BRIEF: &str = r#"
 Art direction for Sherlock Scholes:
 Create one coherent, premium editorial football product interface, not a collage and not a photo-led layout. Use a strict wide 16:9 desktop composition. The visual world is a warm, natural ivory/cream paper surface with very subtle visible paper grain. Keep the palette restrained to paper, dark ink, muted olive/forest green and one subdued terracotta accent. Use generous negative space, asymmetric editorial composition, fine imperfect pencil and ink linework, small acrylic paint marks and flat hand-painted shapes. The main football illustration should be original and handmade-looking, occupying roughly 20–35% of the hero area; never insert source photography, stock photography, photorealism, 3D, glossy gradients, neon colors, split-screen or collage. Typography should feel like an independent design publisher: refined serif display headlines paired with quiet, highly legible sans-serif labels. UI surfaces should be flat, tactile and quiet, with thin rules and restrained corners rather than glossy cards. The result should feel warm, intellectual, poetic, modern and premium.
@@ -391,6 +404,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/internal/providers/wikidata/search", get(wikidata_search))
         .route("/api/v1/internal/forecasts/train-evaluate", post(forecast_train_evaluate))
         .route("/api/v1/internal/forecasts/cycle", post(forecast_cycle))
+        .route("/api/v1/internal/collectors/transfermarkt/market-values", post(transfermarkt_market_value_refresh))
         .route("/api/v1/internal/profile-backfill/process", post(profile_backfill_process))
         .route("/api/v1/internal/collectors/soccerwiki/countries/{code}/squads", post(soccerwiki_refresh_country))
         .route("/api/v1/internal/collectors/soccerwiki/player-details", post(soccerwiki_refresh_details))
