@@ -239,26 +239,60 @@ async fn run_photo_qid(
 
     // P27 is deliberately not collapsed: multi-citizenship is not a safe
     // basis for writing one country to the card.
-    let mut metadata = json!({});
-    if card.transfermarkt_id.as_deref().unwrap_or("").is_empty() {
-        if let Some(value) = entity.transfermarkt_id.as_deref() {
-            metadata["transfermarkt_id"] = Value::String(value.to_owned());
-        }
-    }
-    if card.name_en.as_deref().unwrap_or("").is_empty() {
-        if let Some(value) = entity.label_en.as_deref().or(entity.name_en.as_deref()) {
-            metadata["name_en"] = Value::String(value.to_owned());
-        }
-    }
-    if metadata.as_object().is_some_and(|object| !object.is_empty()) {
-        db.patch(
-            "cards",
-            &query(&[
-                ("id", format!("eq.{}", card.id)),
-                ("wikidata_qid", format!("eq.{qid}")),
-            ]),
-            &metadata,
+    let mut identifiers = json!({
+        "card_id": card.id,
+        "qid": if card.wikidata_qid.as_deref().is_none_or(|value| value.trim().is_empty()) {
+            Some(qid.to_owned())
+        } else {
+            None
+        },
+        "transfermarkt_id": if card.transfermarkt_id.as_deref().is_none_or(|value| value.trim().is_empty()) {
+            entity.transfermarkt_id.clone()
+        } else {
+            None
+        },
+    });
+    if card.wikidata_qid.as_deref().is_none_or(|value| value.trim().is_empty())
+        || (card.transfermarkt_id.as_deref().is_none_or(|value| value.trim().is_empty())
+            && entity.transfermarkt_id.is_some())
+    {
+        let saved: Value = db.rpc(
+            "apply_card_wikidata_ids",
+            &json!({
+                "p_rows": [{
+                    "card_id": card.id,
+                    "qid": if card.wikidata_qid.as_deref().is_none_or(|value| value.trim().is_empty()) { Some(qid) } else { None },
+                    "transfermarkt_id": if card.transfermarkt_id.as_deref().is_none_or(|value| value.trim().is_empty()) { entity.transfermarkt_id.as_deref() } else { None },
+                }]
+            }),
         ).await?;
+        let result = saved.as_array().and_then(|rows| rows.first()).cloned().unwrap_or(Value::Null);
+        let seen = result.get("seen").and_then(Value::as_u64).unwrap_or(0);
+        let conflicts = result.get("conflicts").and_then(Value::as_u64).unwrap_or(0);
+        if seen != 1 {
+            return Err(format!("Wikidata identifier RPC matched {seen} of 1 card"));
+        }
+        if conflicts > 0 {
+            return Err(format!("Wikidata QID {qid} conflicts with another card; refusing identity-enrichment write"));
+        }
+        let after = read_card(db, &card.id).await?;
+        if card.wikidata_qid.as_deref().is_none_or(|value| value.trim().is_empty())
+            && after.wikidata_qid.as_deref() != Some(qid)
+        {
+            return Err("Wikidata QID was not visible after identifier RPC".into());
+        }
+    }
+    if card.name_en.as_deref().is_none_or(|value| value.trim().is_empty()) {
+        if let Some(value) = entity.label_en.as_deref().or(entity.name_en.as_deref()) {
+            db.patch(
+                "cards",
+                &query(&[
+                    ("id", format!("eq.{}", card.id)),
+                    ("name_en", "is.null".into()),
+                ]),
+                &json!({ "name_en": value }),
+            ).await?;
+        }
     }
 
     let Some(filename) = entity.image_filename.as_deref() else { return Ok(None) };
@@ -325,9 +359,6 @@ async fn run_season_stats(
         "competition_id": row.competition_id,
         "club_id": row.club_id,
         "apps": row.apps,
-        "starts": 0,
-        "sub_in": 0,
-        "sub_out": 0,
         "minutes": row.minutes,
         "goals": row.goals,
         "assists": row.assists,
