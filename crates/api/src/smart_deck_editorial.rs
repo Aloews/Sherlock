@@ -514,7 +514,7 @@ pub(crate) async fn request_editorial(
         return Ok(json!({ "editorials": {}, "mode": "deterministic" }));
     }
 
-    let window = (Utc::now().timestamp_millis() / CACHE_WINDOW_MS) as i64;
+    let window = Utc::now().timestamp_millis() / CACHE_WINDOW_MS;
     let expires_at = (Utc::now() + Duration::milliseconds(CACHE_WINDOW_MS)).to_rfc3339();
     let model_input: Vec<Value> = verified.iter().map(|candidate| json!({
         "id": candidate.id,
