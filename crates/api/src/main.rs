@@ -346,10 +346,14 @@ fn build_state() -> Result<ApiState, Box<dyn std::error::Error>> {
     let internal_token = env::var("SHERLOCK_INTERNAL_TOKEN").ok().filter(|v| !v.trim().is_empty()).map(Arc::<str>::from);
     let juice_api_key = env::var("JUICE_API_KEY").ok().filter(|v| !v.trim().is_empty()).map(Arc::<str>::from);
     let supabase_url = env::var("SUPABASE_URL").ok().filter(|v| !v.trim().is_empty());
-    let supabase_key = env::var("SUPABASE_SERVICE_KEY")
-        .or_else(|_| env::var("SUPABASE_SERVICE_ROLE_KEY"))
-        .or_else(|_| env::var("SUPABASE_KEY"))
-        .ok().filter(|v| !v.trim().is_empty());
+    let supabase_key = [
+        "SUPABASE_SECRET_KEY",
+        "SUPABASE_SERVICE_KEY",
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_KEY",
+    ].iter().find_map(|name| {
+        env::var(name).ok().filter(|value| !value.trim().is_empty())
+    });
     let supabase = match (supabase_url.as_deref(), supabase_key.as_deref()) {
         (Some(url), Some(key)) => Some(SupabaseRest::new(url, key).map_err(std::io::Error::other)?),
         _ => None,
