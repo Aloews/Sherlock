@@ -132,6 +132,16 @@ fn query(items: &[(&str, String)]) -> Vec<(String, String)> {
     items.iter().map(|(key, value)| ((*key).to_owned(), value.clone())).collect()
 }
 
+fn postgrest_in_filter(values: &BTreeSet<String>) -> String {
+    if values.is_empty() {
+        return String::new();
+    }
+    let quoted = values.iter().map(|value| {
+        format!("\\"{}\\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+    }).collect::<Vec<_>>().join(",");
+    format!("in.({quoted})")
+}
+
 fn is_uuid(value: &str) -> bool {
     let value = value.as_bytes();
     if value.len() != 36 { return false; }
@@ -561,6 +571,17 @@ mod tests {
     }
 
     #[test]
+    fn postgrest_url_filter_quotes_values_containing_commas() {
+        let values = BTreeSet::from([
+            "https://example.com/story?a=1,b=2".to_owned(),
+            "https://example.com/other".to_owned(),
+        ]);
+        let filter = postgrest_in_filter(&values);
+        assert!(filter.starts_with("in.("));
+        assert!(filter.contains("\\"https://example.com/story?a=1,b=2\\""));
+    }
+
+    #[test]
     fn evidence_requires_https_and_realistic_recent_timestamp() {
         let now = DateTime::parse_from_rfc3339("2026-12-06T12:00:00Z")
             .unwrap().with_timezone(&Utc);
@@ -571,7 +592,7 @@ mod tests {
 
     #[test]
     fn safe_text_removes_markup_and_bounds_length() {
-        assert_eq!(safe_text("<b>Title</b>", 5), "bTitle");
+        assert_eq!(safe_text("<b>Title</b>", 5), "bTitl");
         assert_eq!(safe_text("abcdefghijkl", 4), "abcd");
     }
 }
