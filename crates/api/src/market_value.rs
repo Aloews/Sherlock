@@ -184,7 +184,21 @@ pub(crate) async fn refresh_market_values(
         return Err("market-value refresh limit must be between 1 and 1200".into());
     }
     let now = chrono::Utc::now();
-    let cards = read_all_cards(db).await?;
+    let mut cards = read_all_cards(db).await?;
+    let invalid_ids = cards.iter().filter(|card| {
+        let value = card.transfermarkt_id.trim();
+        value.is_empty()
+            || value == "0"
+            || value.len() > 20
+            || !value.chars().all(|ch| ch.is_ascii_digit())
+    }).count();
+    cards.retain(|card| {
+        let value = card.transfermarkt_id.trim();
+        !value.is_empty()
+            && value != "0"
+            && value.len() <= 20
+            && value.chars().all(|ch| ch.is_ascii_digit())
+    });
     let candidates = select_candidates(cards, limit as usize, now);
     let started_at = chrono::Utc::now().to_rfc3339();
 
@@ -249,6 +263,7 @@ pub(crate) async fn refresh_market_values(
     }
 
     Ok(json!({
+        "cards_with_invalid_transfermarkt_ids_skipped": invalid_ids,
         "candidates": candidates.len(),
         "checked": checked,
         "price_rows_changed": written,
