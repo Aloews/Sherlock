@@ -1,6 +1,6 @@
 use crate::supabase::SupabaseRest;
 use sherlock_football_data::forecast::{
-    CalibrationSample, ForecastInput, ForecastModel, Outcome, PlattCalibration,
+    CalibrationSample, ForecastInput, ForecastModel, Outcome,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -24,7 +24,6 @@ struct UpcomingFixture {
 
 #[derive(Clone, Debug, Deserialize)]
 struct ForecastPickRow {
-    fixture_id: String,
     model: String,
     confidence: f64,
     correct: Option<bool>,
@@ -306,6 +305,12 @@ async fn create_upcoming_picks(
         return Ok(0);
     }
     let written = inserts.len();
+    let requested_keys: std::collections::BTreeSet<(String, String)> = inserts.iter()
+        .filter_map(|row| Some((
+            row.get("fixture_id")?.as_str()?.to_owned(),
+            row.get("model")?.as_str()?.to_owned(),
+        )))
+        .collect();
     db.upsert(
         "forecast_pick",
         &query(&[("on_conflict", "fixture_id,model".into())]),
@@ -327,13 +332,10 @@ async fn create_upcoming_picks(
             row.get("model")?.as_str()?.to_owned(),
         )))
         .collect();
-    for fixture_id in fixture_ids {
-        for model_name in ACTIVE_MODELS {
-            let was_requested = inserts_requested_placeholder(); // replaced below
-            let _ = (fixture_id, model_name, was_requested);
-        }
+    let missing: Vec<_> = requested_keys.difference(&found).cloned().collect();
+    if !missing.is_empty() {
+        return Err(format!("forecast picks failed read-after-write verification: {} missing", missing.len()));
     }
-    let _ = found;
     Ok(written)
 }
 
