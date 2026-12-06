@@ -75,7 +75,7 @@ struct CardDbRow {
     id: String,
     name: String,
     name_en: Option<String>,
-    active: bool,
+    active: Option<bool>,
     category: String,
     legend_career: Option<Value>,
 }
@@ -316,7 +316,7 @@ async fn validate_candidates(
             .filter_map(|id| cards_by_id.get(id))
             .collect();
         if deck_cards.len() != deck_ids.len()
-            || deck_cards.iter().any(|card| !card.active || card.category != "player")
+            || deck_cards.iter().any(|card| card.active != Some(true) || card.category != "player")
         {
             continue;
         }
