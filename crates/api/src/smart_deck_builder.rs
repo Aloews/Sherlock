@@ -80,7 +80,7 @@ fn query(items: &[(&str, String)]) -> Vec<(String, String)> {
 }
 
 fn clean(value: Option<&str>, max_chars: usize) -> String {
-    value.unwrap_or("").replace('<', "").replace('>', "").trim().chars().take(max_chars).collect()
+    value.unwrap_or("").replace(['<', '>'], "").trim().chars().take(max_chars).collect()
 }
 
 fn clamp_target(value: Option<usize>) -> usize {
@@ -259,7 +259,7 @@ fn parse_intent(prompt: &str) -> QueryIntent {
         .map(|value| value.as_str().trim().to_owned())
         .filter(|value| !value.is_empty())
         .or_else(|| club_pattern.captures(prompt).and_then(|capture| capture.get(1))
-            .map(|value| value.as_str().split(|ch: char| matches!(ch, '?' | '!' | '.' | ',')).next().unwrap_or("").trim().trim_end_matches(" в").trim().to_owned())
+            .map(|value| value.as_str().split(['?', '!', '.', ',']).next().unwrap_or("").trim().trim_end_matches(" в").trim().to_owned())
             .filter(|value| !value.is_empty()))
         .or_else(|| {
             let aliases = [
