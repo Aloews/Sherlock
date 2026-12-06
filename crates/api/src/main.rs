@@ -1,4 +1,5 @@
 mod forecast_pipeline;
+mod football_ingestion;
 mod market_value;
 mod profile_backfill;
 mod supabase;
@@ -35,6 +36,7 @@ struct ApiState {
     transfermarkt: TransfermarktClient,
     wikidata: WikidataClient,
     supabase: Option<SupabaseRest>,
+    football_ingestion: Option<football_ingestion::FootballIngestion>,
 }
 
 #[derive(Serialize)]
@@ -53,6 +55,7 @@ async fn source_status(State(state): State<ApiState>) -> Json<Value> {
         "transfermarkt": { "configured": true, "api_base_url": "https://tmapi.transfermarkt.technology" },
         "wikidata": { "configured": true, "api_base_url": "https://www.wikidata.org/w/api.php" },
         "juice": { "configured": state.juice_api_key.is_some(), "base_url": "https://api.tryjuice.ai/v1" },
+        "the_odds_api": { "configured": state.football_ingestion.is_some() },
         "supabase": {
             "configured": state.supabase.is_some()
         }
@@ -162,6 +165,29 @@ async fn forecast_train_evaluate(
 ) -> Result<Json<ForecastFit>, (StatusCode, String)> {
     require_internal(&headers, &state)?;
     ForecastModel::fit(&rows).map(Json).map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e))
+}
+
+#[derive(Deserialize)]
+struct FixtureIngestionRequest {
+    action: Option<String>,
+    #[serde(default)]
+    include_recent: bool,
+}
+
+async fn football_fixture_ingestion(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<FixtureIngestionRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    let ingestion = state.football_ingestion.as_ref()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "ODDS_API_KEY or Supabase is not configured on the Rust API".into()))?;
+    let result = match request.action.as_deref() {
+        Some("scores") => ingestion.refresh_scores(request.include_recent).await,
+        Some("events") | None => ingestion.refresh_fixtures().await,
+        Some(other) => return Err((StatusCode::BAD_REQUEST, format!("unsupported fixture action: {other}"))),
+    };
+    result.map(Json).map_err(|error| (StatusCode::BAD_GATEWAY, error))
 }
 
 #[derive(Deserialize)]
@@ -371,6 +397,14 @@ fn build_state() -> Result<ApiState, Box<dyn std::error::Error>> {
         (Some(url), Some(key)) => Some(SupabaseRest::new(url, key).map_err(std::io::Error::other)?),
         _ => None,
     };
+    let odds_api_key = env::var("ODDS_API_KEY").ok().filter(|value| !value.trim().is_empty());
+    let football_ingestion = match (supabase.as_ref(), odds_api_key.as_deref()) {
+        (Some(db), Some(key)) => Some(
+            football_ingestion::FootballIngestion::new(db.clone(), key)
+                .map_err(std::io::Error::other)?
+        ),
+        _ => None,
+    };
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(60))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
@@ -391,6 +425,7 @@ fn build_state() -> Result<ApiState, Box<dyn std::error::Error>> {
         internal_token,
         juice_api_key,
         supabase,
+        football_ingestion,
         http,
         soccerwiki: SoccerWikiClient::new(contact.as_deref()).map_err(std::io::Error::other)?,
         transfermarkt: TransfermarktClient::new(contact.as_deref()).map_err(std::io::Error::other)?,
@@ -418,6 +453,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/internal/providers/wikidata/entities/{qid}", get(wikidata_entity))
         .route("/api/v1/internal/providers/wikidata/search", get(wikidata_search))
         .route("/api/v1/internal/forecasts/train-evaluate", post(forecast_train_evaluate))
+        .route("/api/v1/internal/collectors/fixtures", post(football_fixture_ingestion))
         .route("/api/v1/internal/forecasts/cycle", post(forecast_cycle))
         .route("/api/v1/internal/collectors/transfermarkt/market-values", post(transfermarkt_market_value_refresh))
         .route("/api/v1/internal/profile-backfill/process", post(profile_backfill_process))
