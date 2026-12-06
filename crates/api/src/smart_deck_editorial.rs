@@ -274,15 +274,24 @@ async fn validate_candidates(
     });
     let news: Vec<NewsDbRow> = if needs_news {
         let since = (Utc::now() - Duration::hours(72)).to_rfc3339();
-        db.select(
-            "news_items",
-            &query(&[
-                ("select", "title,url,source,published_at,description,summary_short".into()),
-                ("published_at", format!("gte.{since}")),
-                ("order", "published_at.desc".into()),
-                ("limit", "5000".into()),
-            ]),
-        ).await?
+        let evidence_urls: BTreeSet<String> = candidates.iter()
+            .flat_map(|candidate| candidate.evidence.iter().flatten())
+            .map(|evidence| evidence.url.clone())
+            .collect();
+        let url_filter = postgrest_in_filter(&evidence_urls);
+        if url_filter.is_empty() {
+            Vec::new()
+        } else {
+            db.select(
+                "news_items",
+                &query(&[
+                    ("select", "title,url,source,published_at,description,summary_short".into()),
+                    ("url", url_filter),
+                    ("published_at", format!("gte.{since}")),
+                    ("limit", evidence_urls.len().to_string()),
+                ]),
+            ).await?
+        }
     } else {
         Vec::new()
     };
