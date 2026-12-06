@@ -422,9 +422,13 @@ async fn get_catalog(
         rows.extend(named);
     }
 
+    let current_set: BTreeSet<&str> = current_ids.iter().map(String::as_str).collect();
     let mut by_id = BTreeMap::<String, CardRow>::new();
     for row in rows {
-        if row.active && matches_explicit_intent(&row, prompt, intent) {
+        if row.active
+            && (current_set.contains(row.id.as_str())
+                || matches_explicit_intent(&row, prompt, intent))
+        {
             by_id.entry(row.id.clone()).or_insert(row);
         }
     }
@@ -501,6 +505,7 @@ async fn canonical_cards(
     ids: &[String],
     prompt: &str,
     intent: &QueryIntent,
+    current_ids: &[String],
 ) -> Result<Vec<CardRow>, String> {
     if ids.is_empty() { return Ok(Vec::new()); }
     let cards: Vec<CardRow> = db.select(
@@ -513,9 +518,11 @@ async fn canonical_cards(
         ]),
     ).await?;
     let by_id: BTreeMap<String, CardRow> = cards.into_iter().map(|card| (card.id.clone(), card)).collect();
+    let current_set: BTreeSet<&str> = current_ids.iter().map(String::as_str).collect();
     let verified = ids.iter()
         .filter_map(|id| by_id.get(id))
-        .filter(|card| matches_explicit_intent(card, prompt, intent))
+        .filter(|card| current_set.contains(card.id.as_str())
+            || matches_explicit_intent(card, prompt, intent))
         .cloned()
         .collect();
     Ok(verified)
@@ -611,8 +618,9 @@ pub(crate) async fn build_smart_deck(
                 .filter(|id| allowed.contains(*id))
                 .map(str::to_owned).collect();
             let unique: Vec<String> = proposed.into_iter()
+                .chain(current.iter().cloned())
                 .collect::<BTreeSet<_>>().into_iter().take(target).collect();
-            let verified = canonical_cards(db, &unique, &prompt, &intent).await?;
+            let verified = canonical_cards(db, &unique, &prompt, &intent, &current).await?;
             if verified.len() < 3 {
                 return Ok((422, json!({ "status": "failed", "error": "not_enough_cards" })));
             }
@@ -644,7 +652,9 @@ pub(crate) async fn build_smart_deck(
             let candidate_ids: Vec<String> = saved_catalog.iter()
                 .filter_map(|row| row.get("id").and_then(Value::as_str).map(str::to_owned))
                 .filter(|id| uuid_like(id)).collect::<BTreeSet<_>>().into_iter().take(100).collect();
-            let fallback = canonical_cards(db, &candidate_ids, &prompt, &intent).await?;
+            let fallback_ids: Vec<String> = candidate_ids.into_iter()
+                .chain(current.iter().cloned()).collect::<BTreeSet<_>>().into_iter().take(target).collect();
+            let fallback = canonical_cards(db, &fallback_ids, &prompt, &intent, &current).await?;
             if fallback.len() >= 3 {
                 return Ok((200, json!({
                     "status": "completed",
