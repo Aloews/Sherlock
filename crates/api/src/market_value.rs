@@ -41,8 +41,9 @@ fn parse_checked_at(value: Option<&str>) -> Option<chrono::DateTime<chrono::Utc>
 fn checked_recently(card: &MarketValueCard, now: chrono::DateTime<chrono::Utc>) -> bool {
     parse_checked_at(card.market_value_checked_at.as_deref())
         .is_some_and(|checked| {
-            let age = now.signed_duration_since(checked);
-            !age.is_negative() && age < chrono::Duration::hours(RECENT_PRIORITY_WINDOW_HOURS)
+            checked <= now
+                && now.signed_duration_since(checked)
+                    < chrono::Duration::hours(RECENT_PRIORITY_WINDOW_HOURS)
         })
 }
 
@@ -235,9 +236,7 @@ pub(crate) async fn refresh_market_values(
                 );
                 if invalid_profiles >= invalid_threshold {
                     if !pending.is_empty() {
-                        let (batch_written, batch_seen) = persist_batch(db, &pending, &started_at).await?;
-                        written += batch_written;
-                        checked += batch_seen;
+                        persist_batch(db, &pending, &started_at).await?;
                         pending.clear();
                     }
                     return Err(format!(
