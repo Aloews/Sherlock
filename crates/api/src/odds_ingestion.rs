@@ -366,6 +366,10 @@ impl OddsIngestion {
     }
 }
 
+fn query(items: &[(&str, String)]) -> Vec<(String, String)> {
+    items.iter().map(|(key, value)| ((*key).to_owned(), value.clone())).collect()
+}
+
 fn reservation_disposition(status: Option<&str>, response_count: Option<i64>) -> ReservationDisposition {
     if status == Some("success") && response_count.is_some_and(|count| count >= 0) {
         ReservationDisposition::Completed
@@ -613,7 +617,7 @@ mod tests {
             &event(),
             "2026-12-06T12:00:00Z",
             &["h2h".into(), "totals".into()],
-            &["eu".into()],
+            "eu",
         );
         let h2h_home = rows.iter().find(|row| row["market_key"] == "h2h" && row["outcome_key"] == "home").unwrap();
         let h2h_away = rows.iter().find(|row| row["market_key"] == "h2h" && row["outcome_key"] == "away").unwrap();
