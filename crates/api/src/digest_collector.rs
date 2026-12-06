@@ -337,7 +337,7 @@ impl DigestCollector {
             .append_pair("maxResults", "20")
             .append_pair("key", key);
         let Some(body) = self.fetch_api_text(list_url).await else {
-            return SourceResult { source: source.name, rows: Vec::new() };
+            return SourceResult { source: source.name, kind: source.kind, rows: Vec::new() };
         };
         let items = serde_json::from_str::<PlaylistResponse>(&body).ok()
             .and_then(|response| response.items).unwrap_or_default();
@@ -415,7 +415,7 @@ impl DigestCollector {
                 fetched_at: Utc::now().to_rfc3339(),
             })
         }).collect();
-        SourceResult { source: source.name, rows }
+        SourceResult { source: source.name, kind: source.kind, rows }
     }
 
     async fn vk_call(&self, method: &str, params: &[(&str, String)]) -> Result<Value, String> {
@@ -556,28 +556,12 @@ impl DigestCollector {
             }
         }
 
-        let mut fresh_news = Vec::new();
-        let floor = Utc::now() - Duration::hours(24);
-        let mut seen_urls = HashSet::new();
-        for result in &news_results {
-            for row in &result.rows {
-                if DateTime::parse_from_rfc3339(&row.published_at).map(|date| date.with_timezone(&Utc) > floor).unwrap_or(false)
-                    && seen_urls.insert(row.url.clone())
-                {
-                    fresh_news.push(row.clone());
-                }
-            }
-        }
-
-        let mut all_clips = Vec::new();
-        let mut seen_videos = HashSet::new();
-        for result in &clip_results {
-            for row in &result.rows {
-                if seen_videos.insert(row.video_id.clone()) {
-                    all_clips.push(row.clone());
-                }
-            }
-        }
+        let fresh_news = unique_news(
+            news_results.iter().flat_map(|result| result.rows.clone()).collect()
+        );
+        let all_clips = unique_clips(
+            clip_results.iter().flat_map(|result| result.rows.clone()).collect()
+        );
 
         let inserted_news = if fresh_news.is_empty() {
             0
@@ -612,7 +596,7 @@ impl DigestCollector {
             .map(|result| result.source.clone())
             .collect();
         let channels_silent: Vec<String> = if want_clips {
-            clip_results.iter().filter(|result| result.rows.is_empty())
+            clip_results.iter().filter(|result| result.kind == "channel" && result.rows.is_empty())
                 .map(|result| result.source.clone()).collect()
         } else {
             Vec::new()
