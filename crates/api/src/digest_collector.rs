@@ -1,10 +1,10 @@
 use crate::supabase::SupabaseRest;
-use chrono::{DateTime, Duration, NaiveDateTime, Utc};
+use chrono::{DateTime, Duration, NaiveDateTime, Timelike, Utc};
 use regex::Regex;
-use reqwest::{Client, StatusCode};
+use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
 use tokio::task::JoinSet;
@@ -26,6 +26,7 @@ pub(crate) struct DigestCollector {
 struct Source {
     kind: String,
     name: String,
+    #[serde(rename = "ref")]
     reference: String,
     lang: Option<String>,
     needs_key: bool,
@@ -177,6 +178,7 @@ struct ClipRow {
 #[derive(Clone, Debug)]
 struct SourceResult<T> {
     source: String,
+    kind: String,
     rows: Vec<T>,
 }
 
@@ -276,19 +278,19 @@ impl DigestCollector {
             Some(body) => parse_rss(&body, source.lang.as_deref().unwrap_or("en"), &source.name),
             None => Vec::new(),
         };
-        SourceResult { source: source.name, rows }
+        SourceResult { source: source.name, kind: source.kind, rows }
     }
 
     async fn fetch_espn_news(&self, source: Source) -> SourceResult<NewsRow> {
-        let mut url = match reqwest::Url::parse(&format!(
+        let url = match reqwest::Url::parse(&format!(
             "https://site.api.espn.com/apis/site/v2/sports/soccer/{}/news",
             source.reference
         )) {
             Ok(url) => url,
-            Err(_) => return SourceResult { source: source.name, rows: Vec::new() },
+            Err(_) => return SourceResult { source: source.name, kind: source.kind, rows: Vec::new() },
         };
-        let Some(body) = self.fetch_api_text(url.clone()).await else {
-            return SourceResult { source: source.name, rows: Vec::new() };
+        let Some(body) = self.fetch_api_text(url).await else {
+            return SourceResult { source: source.name, kind: source.kind, rows: Vec::new() };
         };
         let articles = serde_json::from_str::<Value>(&body).ok()
             .and_then(|value| value.get("articles").cloned())
@@ -311,8 +313,7 @@ impl DigestCollector {
                 description: article.description.as_deref().map(strip_tags).filter(|text| !text.is_empty()),
             })
         }).collect();
-        let _ = &mut url;
-        SourceResult { source: source.name, rows }
+        SourceResult { source: source.name, kind: source.kind, rows }
     }
 
     async fn fetch_youtube_channel(&self, source: Source) -> SourceResult<ClipRow> {
@@ -323,10 +324,10 @@ impl DigestCollector {
             );
             let rows = self.fetch_feed_text(&feed).await.map(|body| parse_atom(&body, &source.name))
                 .unwrap_or_default();
-            return SourceResult { source: source.name, rows };
+            return SourceResult { source: source.name, kind: source.kind, rows };
         };
         if source.reference.len() < 3 {
-            return SourceResult { source: source.name, rows: Vec::new() };
+            return SourceResult { source: source.name, kind: source.kind, rows: Vec::new() };
         }
         let uploads = format!("UU{}", &source.reference[2..]);
         let mut list_url = reqwest::Url::parse(&format!("{YOUTUBE_API}/playlistItems")).expect("static URL");
@@ -383,7 +384,7 @@ impl DigestCollector {
                 }
             }
         }
-        SourceResult { source: source.name, rows }
+        SourceResult { source: source.name, kind: source.kind, rows }
     }
 
     async fn fetch_rutube_channel(&self, source: Source) -> SourceResult<ClipRow> {
@@ -598,14 +599,16 @@ impl DigestCollector {
             ).await?.as_array().map(Vec::len).unwrap_or(0)
         };
 
-        let _ = self.db.rpc::<Value>("prune_digest", &json!({})).await;
+        if let Err(error) = self.db.rpc::<Value>("prune_digest", &json!({})).await {
+            tracing::warn!(error = %error, "digest retention prune failed");
+        }
 
         let feeds_silent: Vec<String> = news_results.iter()
-            .filter(|result| result.rows.is_empty())
+            .filter(|result| result.kind == "feed" && result.rows.is_empty())
             .map(|result| result.source.clone())
             .collect();
         let espn_silent: Vec<String> = news_results.iter()
-            .filter(|result| result.rows.is_empty() && espn_sources_name_placeholder(&result.source))
+            .filter(|result| result.kind == "espn_news" && result.rows.is_empty())
             .map(|result| result.source.clone())
             .collect();
         let channels_silent: Vec<String> = if want_clips {
@@ -622,9 +625,9 @@ impl DigestCollector {
             "clips_new": upserted_clips,
             "local_ai_enrichment": "pending_worker_scan",
             "sources": {
-                "feeds": news_results.iter().filter(|result| result.source.starts_with("feed:")).count(),
+                "feeds": news_results.iter().filter(|result| result.kind == "feed").count(),
                 "channels": channels.len(),
-                "espn": news_results.iter().filter(|result| result.source.starts_with("espn:")).count(),
+                "espn": news_results.iter().filter(|result| result.kind == "espn_news").count(),
                 "rutube": rutube_sources.len(),
                 "vk": vk_sources.len(),
             },
@@ -634,8 +637,8 @@ impl DigestCollector {
             "clips_source": if self.youtube_key.is_some() { "api" } else { "atom" },
             "clips_skipped": !want_clips,
             "vk_configured": self.vk_token.is_some(),
-            "rutube_silent": clip_results.iter().filter(|result| result.rows.is_empty() && result.source.starts_with("rutube:")).map(|result| result.source.clone()).collect::<Vec<_>>(),
-            "vk_silent": clip_results.iter().filter(|result| result.rows.is_empty() && result.source.starts_with("vk:")).map(|result| result.source.clone()).collect::<Vec<_>>(),
+            "rutube_silent": clip_results.iter().filter(|result| result.kind == "rutube" && result.rows.is_empty()).map(|result| result.source.clone()).collect::<Vec<_>>(),
+            "vk_silent": clip_results.iter().filter(|result| result.kind == "vk" && result.rows.is_empty()).map(|result| result.source.clone()).collect::<Vec<_>>(),
         }))
     }
 }
@@ -743,7 +746,10 @@ fn parse_rss(xml: &str, lang: &str, source: &str) -> Vec<NewsRow> {
         let title = strip_tags(&extract_tag(block, "title")?);
         let url = decode_entities(&extract_tag(block, "link")?);
         let date = extract_tag(block, "pubDate").or_else(|| extract_tag(block, "dc:date"));
-        let published_at = normalize_date(date.as_deref()).or_else(|| Some(Utc::now().to_rfc3339()))?;
+        let published_at = match date.as_deref() {
+            Some(value) => normalize_date(Some(value))?,
+            None => Utc::now().to_rfc3339(),
+        };
         if title.is_empty() || url.trim().is_empty() { return None; }
         let image_regex = Regex::new(r#"(?is)<(?:enclosure|media:(?:content|thumbnail))[^>]+url=["']([^"']+)["']"#).expect("static regex");
         let image_url = image_regex.captures(block).and_then(|captures| captures.get(1)).map(|value| decode_entities(value.as_str()));
