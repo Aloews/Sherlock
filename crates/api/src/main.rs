@@ -3,6 +3,7 @@ mod football_ingestion;
 mod espn_ingestion;
 mod digest_summary;
 mod digest_collector;
+mod smart_deck_editorial;
 mod odds_ingestion;
 mod market_value;
 mod profile_backfill;
@@ -268,6 +269,18 @@ async fn digest_collect(
     let collector = state.digest_collector.as_ref()
         .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "Supabase is not configured on the Rust API".into()))?;
     collector.collect().await.map(Json)
+        .map_err(|error| (StatusCode::BAD_GATEWAY, error))
+}
+
+async fn smart_deck_editorial(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<smart_deck_editorial::EditorialRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    let db = state.supabase.as_ref()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "Supabase is not configured on the Rust API".into()))?;
+    smart_deck_editorial::request_editorial(db, request).await.map(Json)
         .map_err(|error| (StatusCode::BAD_GATEWAY, error))
 }
 
@@ -568,6 +581,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/internal/collectors/odds", post(odds_refresh))
         .route("/api/v1/internal/digest/summary", post(digest_summary))
         .route("/api/v1/internal/digest/collect", post(digest_collect))
+        .route("/api/v1/internal/smart-deck/editorial", post(smart_deck_editorial))
         .route("/api/v1/internal/forecasts/cycle", post(forecast_cycle))
         .route("/api/v1/internal/collectors/transfermarkt/market-values", post(transfermarkt_market_value_refresh))
         .route("/api/v1/internal/profile-backfill/process", post(profile_backfill_process))
