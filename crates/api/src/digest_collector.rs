@@ -302,7 +302,7 @@ impl DigestCollector {
         let rows = articles.into_iter().filter_map(|article| {
             let url = article.links?.web?.href?;
             let title = strip_tags(article.headline.as_deref().unwrap_or(""));
-            let published = normalize_date(article.published.as_deref()?)?;
+            let published = normalize_date(Some(article.published.as_deref()?))?;
             if title.is_empty() || url.trim().is_empty() {
                 return None;
             }
@@ -347,7 +347,7 @@ impl DigestCollector {
         let mut rows: Vec<ClipRow> = items.into_iter().filter_map(|item| {
             let snippet = item.snippet?;
             let id = snippet.resource_id?.video_id?;
-            let published = normalize_date(snippet.published_at.as_deref()?)?;
+            let published = normalize_date(Some(snippet.published_at.as_deref()?))?;
             let title = strip_tags(snippet.title.as_deref().unwrap_or(""));
             if title.is_empty() { return None; }
             let thumbs = snippet.thumbnails.unwrap_or_default();
