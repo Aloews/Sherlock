@@ -587,7 +587,7 @@ mod tests {
         ]);
         let filter = postgrest_in_filter(&values);
         assert!(filter.starts_with("in.("));
-        assert!(filter.contains("\\"https://example.com/story?a=1,b=2\\""));
+        assert!(filter.contains(r#""https://example.com/story?a=1,b=2""#));
     }
 
     #[test]
