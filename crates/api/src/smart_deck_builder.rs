@@ -343,7 +343,7 @@ fn matches_any_stint_in_era(card: &CardRow, era: (i32, i32)) -> bool {
         .and_then(|value| value.get("clubs"))
         .and_then(Value::as_array)
     else { return false };
-    let year_pattern = Regex::new(r"(\\d{4})(?:\\D+(\\d{4}))?").expect("static regex");
+    let year_pattern = Regex::new(r"(\d{4})(?:\D+(\d{4}))?").expect("static regex");
     clubs.iter().any(|stint| {
         let years = stint.get("years").and_then(Value::as_str).unwrap_or("");
         let Some(capture) = year_pattern.captures(years) else { return false };
