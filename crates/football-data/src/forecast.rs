@@ -91,6 +91,9 @@ pub struct ForecastPrediction {
     pub own_pick: Outcome,
     /// Legacy-compatible, uncalibrated confidence score in 0..=1.
     pub own_raw_confidence: f64,
+    pub llm_expected_total_goals: f64,
+    pub own_expected_total_goals: f64,
+    /// Backward-compatible alias of the linear model's expected total.
     pub expected_total_goals: f64,
 }
 
@@ -481,9 +484,14 @@ impl ForecastModel {
         let threshold = if signal > 0.0 { self.own.tau_home } else { self.own.tau_away };
         let own_edge = signal.abs() - threshold * (1.0 + drawish);
         let own_raw_confidence = (own_edge.abs() / 0.6).clamp(0.0, 1.0);
-        // Match the existing forecast pipeline's expected-goals feature.
-        let expected_total_goals = (
+        // Keep the two legacy expected-goals calculations separate. The
+        // linear model uses overall form; the interpretable model uses home
+        // scoring and away concessions from the venue-specific window.
+        let llm_expected_total_goals = (
             row.value(0) + row.value(3) + row.value(2) + row.value(1)
+        ) / 2.0;
+        let own_expected_total_goals = (
+            row.value(8) + row.value(12) + row.value(11) + row.value(9)
         ) / 2.0;
         Ok(ForecastPrediction {
             llm_pick,
@@ -491,7 +499,9 @@ impl ForecastModel {
             llm_raw_confidence,
             own_pick: own_pick(row, &self.own),
             own_raw_confidence,
-            expected_total_goals,
+            llm_expected_total_goals,
+            own_expected_total_goals,
+            expected_total_goals: llm_expected_total_goals,
         })
     }
 }
@@ -544,6 +554,8 @@ mod tests {
         assert!((0.0..=1.0).contains(&prediction.llm_raw_confidence));
         assert!((0.0..=1.0).contains(&prediction.own_raw_confidence));
         assert!(prediction.expected_total_goals >= 0.0);
+        assert!(prediction.llm_expected_total_goals >= 0.0);
+        assert!(prediction.own_expected_total_goals >= 0.0);
     }
 
 
