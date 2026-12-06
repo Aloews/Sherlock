@@ -1,3 +1,4 @@
+mod amateur_logo;
 mod forecast_pipeline;
 mod football_ingestion;
 mod espn_ingestion;
@@ -282,6 +283,21 @@ async fn smart_deck_editorial(
         .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "Supabase is not configured on the Rust API".into()))?;
     smart_deck_editorial::request_editorial(db, request).await.map(Json)
         .map_err(|error| (StatusCode::BAD_GATEWAY, error))
+}
+
+async fn amateur_logo_upload(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<amateur_logo::AmateurLogoRequest>,
+) -> Result<(StatusCode, Json<Value>), (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    let db = state.supabase.as_ref()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "Supabase is not configured on the Rust API".into()))?;
+    let (status, payload) = amateur_logo::upload_amateur_logo(db, request)
+        .await.map_err(|error| (StatusCode::BAD_GATEWAY, error))?;
+    let status = StatusCode::from_u16(status)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    Ok((status, Json(payload)))
 }
 
 #[derive(Deserialize)]
@@ -582,6 +598,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/internal/digest/summary", post(digest_summary))
         .route("/api/v1/internal/digest/collect", post(digest_collect))
         .route("/api/v1/internal/smart-deck/editorial", post(smart_deck_editorial))
+        .route("/api/v1/internal/amateur/logo", post(amateur_logo_upload))
         .route("/api/v1/internal/forecasts/cycle", post(forecast_cycle))
         .route("/api/v1/internal/collectors/transfermarkt/market-values", post(transfermarkt_market_value_refresh))
         .route("/api/v1/internal/profile-backfill/process", post(profile_backfill_process))
