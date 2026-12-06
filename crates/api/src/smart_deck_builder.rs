@@ -450,10 +450,10 @@ async fn get_catalog(
     let current_set: BTreeSet<&str> = current_ids.iter().map(String::as_str).collect();
     let mut by_id = BTreeMap::<String, CardRow>::new();
     for row in rows {
-        if row.active
-            && (current_set.contains(row.id.as_str())
-                || matches_explicit_intent(&row, prompt, intent))
+        if current_set.contains(row.id.as_str())
+            || matches_explicit_intent(&row, prompt, intent)
         {
+            // Every catalogue query above is filtered by active=true.
             by_id.entry(row.id.clone()).or_insert(row);
         }
     }
