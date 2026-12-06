@@ -22,6 +22,7 @@ struct CardProfile {
     id: String,
     name: String,
     name_en: Option<String>,
+    country: Option<String>,
     born_on: Option<String>,
     photo_url: Option<String>,
     wikidata_qid: Option<String>,
@@ -34,6 +35,7 @@ struct SoccerWikiProfile {
     name: String,
     full_name: Option<String>,
     born_on: Option<String>,
+    nation_code: Option<String>,
     photo_url: Option<String>,
 }
 
@@ -60,7 +62,7 @@ async fn read_card(db: &SupabaseRest, card_id: &str) -> Result<CardProfile, Stri
     let rows: Vec<CardProfile> = db.select(
         "cards",
         &query(&[
-            ("select", "id,name,name_en,born_on,photo_url,wikidata_qid,transfermarkt_id".into()),
+            ("select", "id,name,name_en,country,born_on,photo_url,wikidata_qid,transfermarkt_id".into()),
             ("id", format!("eq.{card_id}")),
             ("limit", "1".into()),
         ]),
@@ -130,7 +132,34 @@ fn name_tokens(value: &str) -> BTreeSet<String> {
         .collect()
 }
 
+fn soccerwiki_country_matches(card_country: Option<&str>, source_country: Option<&str>) -> bool {
+    let (Some(card), Some(source)) = (card_country, source_country) else { return true };
+    let card = card.trim().to_ascii_uppercase();
+    let source = source.trim().to_ascii_uppercase();
+    if card.is_empty() || source.is_empty() { return true; }
+    let equivalents: &[(&str, &[&str])] = &[
+        ("GB", &["ENG", "WAL", "SCO", "NIR", "GBR"]),
+        ("FR", &["FRA"]), ("DE", &["GER", "DEU"]), ("ES", &["ESP"]),
+        ("IT", &["ITA"]), ("PT", &["POR"]), ("NL", &["NED"]),
+        ("BE", &["BEL"]), ("BR", &["BRA"]), ("AR", &["ARG"]),
+        ("UY", &["URU"]), ("HR", &["CRO"]), ("RS", &["SRB", "SCG"]),
+        ("ME", &["MNE"]), ("CZ", &["CZE"]), ("CH", &["SUI"]),
+        ("DK", &["DEN"]), ("RU", &["RUS"]), ("SE", &["SWE"]),
+        ("NO", &["NOR"]), ("FI", &["FIN"]), ("UA", &["UKR"]),
+        ("US", &["USA"]), ("CA", &["CAN"]), ("AU", &["AUS"]),
+        ("ZA", &["RSA"]), ("CI", &["CIV"]), ("CD", &["COD"]),
+        ("KR", &["KOR"]), ("CN", &["CHN"]), ("JP", &["JPN"]),
+    ];
+    if card == source { return true; }
+    equivalents.iter().any(|(iso, codes)| {
+        card == *iso && codes.iter().any(|code| source == *code)
+    })
+}
+
 fn profile_identity_matches(card: &CardProfile, profile: &SoccerWikiProfile) -> bool {
+    if !soccerwiki_country_matches(card.country.as_deref(), profile.nation_code.as_deref()) {
+        return false;
+    }
     let card_birth = card.born_on.as_deref().unwrap_or("").get(0..10).unwrap_or("");
     let profile_birth = profile.born_on.as_deref().unwrap_or("").get(0..10).unwrap_or("");
     if !card_birth.is_empty() && !profile_birth.is_empty() && card_birth != profile_birth {
@@ -299,7 +328,7 @@ async fn run_photo_sw(
     let rows: Vec<SoccerWikiProfile> = db.select(
         "soccerwiki_player",
         &query(&[
-            ("select", "pid,name,full_name,born_on,photo_url".into()),
+            ("select", "pid,name,full_name,born_on,nation_code,photo_url".into()),
             ("card_id", format!("eq.{}", card.id)),
             ("order", "pid.asc".into()),
         ]),
