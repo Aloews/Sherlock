@@ -22,7 +22,6 @@ struct CardProfile {
     id: String,
     name: String,
     name_en: Option<String>,
-    country: Option<String>,
     born_on: Option<String>,
     photo_url: Option<String>,
     wikidata_qid: Option<String>,
@@ -35,7 +34,6 @@ struct SoccerWikiProfile {
     name: String,
     full_name: Option<String>,
     born_on: Option<String>,
-    nation_code: Option<String>,
     photo_url: Option<String>,
 }
 
@@ -62,7 +60,7 @@ async fn read_card(db: &SupabaseRest, card_id: &str) -> Result<CardProfile, Stri
     let rows: Vec<CardProfile> = db.select(
         "cards",
         &query(&[
-            ("select", "id,name,name_en,country,born_on,photo_url,wikidata_qid,transfermarkt_id".into()),
+            ("select", "id,name,name_en,born_on,photo_url,wikidata_qid,transfermarkt_id".into()),
             ("id", format!("eq.{card_id}")),
             ("limit", "1".into()),
         ]),
@@ -264,7 +262,7 @@ async fn run_photo_sw(
     let rows: Vec<SoccerWikiProfile> = db.select(
         "soccerwiki_player",
         &query(&[
-            ("select", "pid,name,full_name,born_on,nation_code,photo_url".into()),
+            ("select", "pid,name,full_name,born_on,photo_url".into()),
             ("card_id", format!("eq.{}", card.id)),
             ("order", "pid.asc".into()),
         ]),
@@ -590,6 +588,7 @@ pub(crate) async fn refresh_soccerwiki_country(
         .filter_map(|row| row.get("club_id").and_then(Value::as_i64))
         .collect();
 
+    let clubs_returned = clubs.len();
     let selected: Vec<_> = clubs.into_iter()
         .filter(|club| !fresh_ids.contains(&(club.club_id as i64)))
         .take(limit_clubs as usize)
@@ -625,7 +624,7 @@ pub(crate) async fn refresh_soccerwiki_country(
 
     Ok(json!({
         "country": code,
-        "clubs_returned": clubs.len(),
+        "clubs_returned": clubs_returned,
         "clubs_processed": processed,
         "players_seen": players,
         "clubs_lost": lost,
