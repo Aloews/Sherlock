@@ -4,6 +4,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
+use unicode_normalization::UnicodeNormalization;
 
 const MAX_TARGET: usize = 100;
 const MAX_CATALOG: usize = 1700;
@@ -113,6 +114,12 @@ fn tokens(value: &str) -> BTreeSet<String> {
     normalize(value).split_whitespace().map(str::to_owned).collect()
 }
 
+fn club_tokens(value: &str) -> BTreeSet<String> {
+    tokens(value).into_iter()
+        .filter(|token| !["fc", "cf", "afc", "sc", "pfc", "club", "football", "the"].contains(&token.as_str()))
+        .collect()
+}
+
 fn parse_intent(prompt: &str) -> QueryIntent {
     let lower = normalize(prompt);
     let mut country_codes = Vec::new();
@@ -207,7 +214,7 @@ fn parse_intent(prompt: &str) -> QueryIntent {
         era = Some((start, start + 9));
     }
     let club_pattern = Regex::new(
-        r"(?i)(?:игроки|игроков|футболисты|футболистки|footballers|players)\s+(?:клуба\s+|of\s+)?[«""']?([\p{L}\p{N} .'-]{2,60})"
+        r#"(?i)(?:игроки|игроков|футболисты|футболистки|footballers|players)\s+(?:клуба\s+|of\s+)?[«"']?([\p{L}\p{N} .'-]{2,60})"#
     ).expect("static regex");
     let club_query = club_pattern.captures(prompt).and_then(|capture| capture.get(1))
         .map(|value| value.as_str().trim().trim_end_matches(" в").trim().to_owned())
@@ -285,8 +292,8 @@ fn matches_historical_stint(card: &CardRow, club: &str, era: Option<(i32, i32)>)
             stint.get("club_en").and_then(Value::as_str),
         ];
         let club_match = labels.into_iter().flatten().any(|label| {
-            let a = tokens(club);
-            let b = tokens(label);
+            let a = club_tokens(club);
+            let b = club_tokens(label);
             !a.is_empty() && a == b
         });
         if !club_match { return false; }
