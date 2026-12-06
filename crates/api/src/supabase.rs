@@ -16,8 +16,9 @@ impl SupabaseRest {
         let base_url = base_url.trim().trim_end_matches('/');
         if !(base_url.starts_with("https://") || base_url.starts_with("http://"))
             || service_key.trim().is_empty()
+            || !(service_key.trim().starts_with("eyJ") || service_key.trim().starts_with("sb_secret_"))
         {
-            return Err("Supabase URL or service key is invalid".into());
+            return Err("Supabase URL or server-side secret key is invalid".into());
         }
         let client = Client::builder()
             .timeout(std::time::Duration::from_secs(90))
@@ -50,8 +51,13 @@ impl SupabaseRest {
         let mut request = self.client
             .request(method.clone(), url)
             .header("apikey", self.service_key.as_ref())
-            .bearer_auth(self.service_key.as_ref())
             .header(reqwest::header::ACCEPT, "application/json");
+        // New Supabase secret keys (sb_secret_...) are opaque and are not JWTs.
+        // Sending one as Authorization: Bearer makes PostgREST reject it as an
+        // invalid JWT. Legacy service_role keys are JWTs and still need Bearer.
+        if self.service_key.starts_with("eyJ") {
+            request = request.bearer_auth(self.service_key.as_ref());
+        }
         if !query.is_empty() {
             request = request.query(query);
         }
