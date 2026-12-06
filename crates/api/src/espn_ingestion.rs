@@ -2,6 +2,7 @@ use crate::supabase::SupabaseRest;
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use chrono::Datelike;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -39,8 +40,6 @@ pub(crate) struct EspnIngestion {
 struct League {
     espn_slug: String,
     sport_key: String,
-    #[serde(default)]
-    title: Option<String>,
 }
 
 fn as_i16(value: Option<&Value>) -> Option<i16> {
@@ -189,6 +188,7 @@ impl EspnIngestion {
         }
 
         let payload = Value::Array(rows.into_values().collect());
+        let fetched = payload.as_array().map(Vec::len).unwrap_or(0);
         let applied: Value = self.db.rpc(
             "apply_espn_fixtures",
             &json!({ "p_rows": payload }),
@@ -200,7 +200,7 @@ impl EspnIngestion {
             "mode": if scores_only { "scores" } else { "calendar" },
             "leagues": leagues.len(),
             "asked": asked,
-            "fetched": payload.as_array().map(Vec::len).unwrap_or(0),
+            "fetched": fetched,
             "inserted": counts.get("inserted").and_then(Value::as_i64).unwrap_or(0),
             "updated": counts.get("updated").and_then(Value::as_i64).unwrap_or(0),
             "per_league": per_league,
@@ -252,6 +252,7 @@ impl EspnIngestion {
             }));
         }
 
+        let fetched = rows.len();
         let applied: Value = self.db.rpc(
             "apply_espn_scores",
             &json!({ "p_rows": rows }),
@@ -260,7 +261,7 @@ impl EspnIngestion {
             .cloned().unwrap_or(Value::Null);
         Ok(json!({
             "leagues": leagues.len(),
-            "fetched": rows.len(),
+            "fetched": fetched,
             "written": counts.get("written").and_then(Value::as_i64).unwrap_or(0),
             "ambiguous": counts.get("ambiguous").and_then(Value::as_i64).unwrap_or(0),
             "unmatched": counts.get("unmatched").and_then(Value::as_i64).unwrap_or(0),
