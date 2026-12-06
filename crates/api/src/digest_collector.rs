@@ -791,3 +791,97 @@ fn unique_clips(rows: Vec<ClipRow>) -> Vec<ClipRow> {
     let mut seen = HashSet::new();
     rows.into_iter().filter(|row| seen.insert(row.video_id.clone())).collect()
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rss_parser_unwraps_cdata_decodes_entities_and_preserves_source_fields() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+            <rss><channel><item>
+              <title><![CDATA[Champions League: <b>Arsenal</b> win &amp; advance]]></title>
+              <link>https://example.com/story?a=1&amp;b=2</link>
+              <pubDate>Sun, 06 Dec 2026 10:30:00 GMT</pubDate>
+              <description><![CDATA[<p>First line &amp; more.</p>]]></description>
+              <enclosure url="https://cdn.example.com/image.jpg" type="image/jpeg"/>
+            </item></channel></rss>"#;
+        let rows = parse_rss(xml, "en", "Test source");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].title, "Champions League: Arsenal win & advance");
+        assert_eq!(rows[0].url, "https://example.com/story?a=1&b=2");
+        assert_eq!(rows[0].description.as_deref(), Some("First line & more."));
+        assert_eq!(rows[0].image_url.as_deref(), Some("https://cdn.example.com/image.jpg"));
+        assert_eq!(rows[0].published_at, "2026-12-06T10:30:00+00:00");
+    }
+
+    #[test]
+    fn rss_parser_does_not_invent_current_dates_for_invalid_source_dates() {
+        let xml = r#"<rss><channel><item><title>News</title><link>https://example.com/1</link><pubDate>not a date</pubDate></item></channel></rss>"#;
+        assert!(parse_rss(xml, "en", "Test").is_empty());
+    }
+
+    #[test]
+    fn youtube_atom_parser_extracts_video_identity_metrics_and_date() {
+        let xml = r#"<feed>
+          <entry>
+            <yt:videoId>Video_123</yt:videoId>
+            <title><![CDATA[Match review &amp; analysis]]></title>
+            <published>2026-12-06T10:00:00+00:00</published>
+            <media:group>
+              <media:thumbnail url="https://i.ytimg.com/vi/Video_123/hqdefault.jpg"/>
+              <media:community>
+                <media:starRating count="20"/>
+                <media:statistics views="1500"/>
+              </media:community>
+            </media:group>
+          </entry>
+        </feed>"#;
+        let rows = parse_atom(xml, "Test channel");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].video_id, "Video_123");
+        assert_eq!(rows[0].title, "Match review & analysis");
+        assert_eq!(rows[0].views, 1500);
+        assert_eq!(rows[0].likes, 20);
+    }
+
+    #[test]
+    fn digest_news_and_clips_are_deduplicated_by_source_identity() {
+        let news = NewsRow {
+            lang: "en".into(),
+            source: "Test".into(),
+            title: "Headline".into(),
+            url: "https://example.com/news".into(),
+            published_at: Utc::now().to_rfc3339(),
+            image_url: None,
+            description: None,
+        };
+        assert_eq!(unique_news(vec![news.clone(), news]).len(), 1);
+
+        let clip = ClipRow {
+            video_id: "video-1".into(),
+            title: "Clip".into(),
+            channel: "Test".into(),
+            published_at: Utc::now().to_rfc3339(),
+            thumb_url: None,
+            views: 0,
+            likes: 0,
+            watch_url: None,
+            fetched_at: Utc::now().to_rfc3339(),
+        };
+        assert_eq!(unique_clips(vec![clip.clone(), clip]).len(), 1);
+    }
+
+    #[test]
+    fn source_date_parsing_respects_moscow_explicit_offset() {
+        assert_eq!(
+            normalize_date(Some("2026-09-08T10:49:45+03:00")).as_deref(),
+            Some("2026-09-08T07:49:45+00:00")
+        );
+        assert_eq!(
+            normalize_date(Some("2026-09-08T10:49:45")).as_deref(),
+            Some("2026-09-08T10:49:45+00:00")
+        );
+    }
+}
