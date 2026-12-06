@@ -32,6 +32,10 @@ impl SupabaseRest {
         })
     }
 
+    pub(crate) fn public_url(&self) -> Result<String, String> {
+        Ok(self.base_url.to_string())
+    }
+
     async fn send(
         &self,
         method: Method,
