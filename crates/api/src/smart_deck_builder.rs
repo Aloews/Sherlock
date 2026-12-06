@@ -338,10 +338,34 @@ fn position_allowed(card: &CardRow, intent: &QueryIntent) -> bool {
     }
 }
 
+fn matches_any_stint_in_era(card: &CardRow, era: (i32, i32)) -> bool {
+    let Some(clubs) = card.legend_career.as_ref()
+        .and_then(|value| value.get("clubs"))
+        .and_then(Value::as_array)
+    else { return false };
+    let year_pattern = Regex::new(r"(\\d{4})(?:\\D+(\\d{4}))?").expect("static regex");
+    clubs.iter().any(|stint| {
+        let years = stint.get("years").and_then(Value::as_str).unwrap_or("");
+        let Some(capture) = year_pattern.captures(years) else { return false };
+        let start = capture.get(1).and_then(|value| value.as_str().parse::<i32>().ok()).unwrap_or(0);
+        let end = capture.get(2).and_then(|value| value.as_str().parse::<i32>().ok())
+            .unwrap_or(Utc::now().year());
+        start <= era.1 && end >= era.0 && start <= end
+    })
+}
+
 fn matches_explicit_intent(card: &CardRow, prompt: &str, intent: &QueryIntent) -> bool {
+    let history_match = if let Some(club) = intent.club_query.as_deref() {
+        matches_historical_stint(card, club, intent.era)
+    } else if let Some(era) = intent.era {
+        matches_any_stint_in_era(card, era)
+    } else {
+        true
+    };
     category_allowed(card, intent)
         && country_allowed(card, intent)
         && position_allowed(card, intent)
+        && history_match
         && (!intent.women || card.category == "woman" || card.tags.as_deref().unwrap_or_default().iter().any(|tag| tag == "women" || tag == "female"))
         && !prompt.trim().is_empty()
 }
