@@ -371,7 +371,22 @@ fn build_state() -> Result<ApiState, Box<dyn std::error::Error>> {
         (Some(url), Some(key)) => Some(SupabaseRest::new(url, key).map_err(std::io::Error::other)?),
         _ => None,
     };
-    let http = reqwest::Client::builder().timeout(Duration::from_secs(60)).build()?;
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            let host = attempt.url().host_str().unwrap_or_default().to_ascii_lowercase();
+            let trusted = matches!(
+                host.as_str(),
+                "api.tryjuice.ai"
+                    | "img.a.transfermarkt.technology"
+                    | "tmssl.akamaized.net"
+                    | "cdn.soccerwiki.org"
+                    | "commons.wikimedia.org"
+                    | "upload.wikimedia.org"
+            );
+            if trusted { attempt.follow() } else { attempt.stop() }
+        }))
+        .build()?;
     Ok(ApiState {
         internal_token,
         juice_api_key,
