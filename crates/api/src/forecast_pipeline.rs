@@ -7,10 +7,10 @@ use serde_json::{json, Value};
 
 const PAGE_SIZE: usize = 1000;
 const ACTIVE_MODELS: [&str; 2] = ["llm", "own"];
-const LINEAR_FEATURES: [&str; 15] = [
+const LINEAR_FEATURES: [&str; 14] = [
     "h_gf", "h_ga", "a_gf", "a_ga", "h_wr", "a_wr", "h_dr", "a_dr",
     "h_home_gf", "h_home_ga", "h_home_wr", "a_away_gf", "a_away_ga",
-    "a_away_wr", "expected_diff",
+    "a_away_wr",
 ];
 
 #[derive(Clone, Debug, Deserialize)]
