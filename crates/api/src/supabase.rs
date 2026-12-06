@@ -133,6 +133,21 @@ impl SupabaseRest {
         ).await
     }
 
+    pub(crate) async fn insert_ignore(
+        &self,
+        table: &str,
+        query: &[(String, String)],
+        body: &Value,
+    ) -> Result<Value, String> {
+        self.send(
+            Method::POST,
+            table,
+            query,
+            Some(body),
+            Some("resolution=ignore-duplicates,return=representation"),
+        ).await
+    }
+
     pub(crate) async fn upsert(
         &self,
         table: &str,
