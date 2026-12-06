@@ -525,7 +525,10 @@ pub(crate) async fn process_profile_backfill(
             }
             Ok(None) => {
                 let reason = match job.task_type.as_str() {
-                    "photo_tm" => "Transfermarkt valid profile shell returned no usable portrait; shell=1 portrait=0",
+                    // finish_profile_backfill_job uses shell=1 + HTTP 200
+                    // to close the provider circuit even when this player has
+                    // no portrait. This is a per-player no_data, not outage.
+                    "photo_tm" => "status=200 shell=1 portrait=0: valid Transfermarkt profile has no usable portrait",
                     "photo_qid" => "Wikidata entity is valid but has no verified footballer portrait",
                     "photo_sw" => "No identity-verified SoccerWiki portrait was available",
                     "season_stats" => "Transfermarkt returned a valid empty season performance set",
