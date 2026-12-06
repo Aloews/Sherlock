@@ -10,10 +10,6 @@ const MAX_TARGET: usize = 100;
 const MAX_CATALOG: usize = 1700;
 const MODEL_CATALOG: usize = 100;
 const PAGE_SIZE: usize = 1000;
-const NON_PLAYER_CATEGORIES: &[&str] = &[
-    "term", "referee", "coach", "stadium", "club_nickname",
-    "commentator", "position", "woman", "derby", "trophy", "era",
-];
 const CARD_FIELDS: &str =
     "id,name,name_en,photo_url,category,country,position_ru,fame,tags,legend_career";
 
@@ -59,7 +55,6 @@ struct QueryIntent {
     women: bool,
     club_query: Option<String>,
     era: Option<(i32, i32)>,
-    constrained: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -284,19 +279,12 @@ fn parse_intent(prompt: &str) -> QueryIntent {
         })
         .or_else(|| {
             let at = lower.find(" for ").or_else(|| lower.find("из "))?;
-            let tail = prompt.get(at + 4..)?.split(|ch: char| matches!(ch, '?' | '!' | '.' | ',')).next()?.trim();
+            let tail = prompt.get(at + 4..)?.split(['?', '!', '.', ',']).next()?.trim();
             (tail.len() >= 3 && tail.len() <= 60).then_some(tail.to_owned())
         });
 
     let club_query = club_query_raw.map(|value| canonical_club_name(&value));
-    let constrained = !country_codes.is_empty()
-        || position.is_some()
-        || category.is_some()
-        || women
-        || club_query.is_some()
-        || era.is_some();
-
-    QueryIntent { country_codes, country_names, position, category, women, club_query, era, constrained }
+    QueryIntent { country_codes, country_names, position, category, women, club_query, era }
 }
 
 fn category_allowed(card: &CardRow, intent: &QueryIntent) -> bool {
