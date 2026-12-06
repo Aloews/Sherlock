@@ -120,6 +120,30 @@ fn club_tokens(value: &str) -> BTreeSet<String> {
         .collect()
 }
 
+fn canonical_club_name(value: &str) -> String {
+    let without_year = Regex::new(r"\b(?:19|20)\d{2}\b").expect("static regex")
+        .replace(value, "")
+        .to_string();
+    let normalized = normalize(without_year.trim_matches(|ch: char| matches!(ch, '«' | '»' | '"' | '\'')));
+    let aliases: &[(&str, &str)] = &[
+        ("real", "real madrid"), ("real madrid", "real madrid"),
+        ("barcelona", "barcelona"), ("barca", "barcelona"),
+        ("arsenal", "arsenal"), ("liverpool", "liverpool"),
+        ("manchester united", "manchester united"), ("man utd", "manchester united"),
+        ("chelsea", "chelsea"), ("bayern", "bayern munich"),
+        ("bayern munich", "bayern munich"), ("ac milan", "milan"),
+        ("milan", "milan"), ("inter", "inter milan"),
+        ("inter milan", "inter milan"), ("juventus", "juventus"),
+    ];
+    if let Some((_, canonical)) = aliases.iter().find(|(alias, _)| {
+        normalized == *alias || normalized == format!("{alias} fc") || normalized == format!("{alias} cf")
+    }) {
+        return (*canonical).to_owned();
+    }
+    without_year.trim_matches(|ch: char| ch.is_whitespace() || matches!(ch, '«' | '»' | '"' | '\''))
+        .trim().to_owned()
+}
+
 fn parse_intent(prompt: &str) -> QueryIntent {
     let lower = normalize(prompt);
     let mut country_codes = Vec::new();
@@ -200,7 +224,7 @@ fn parse_intent(prompt: &str) -> QueryIntent {
         || lower.contains("women football")
         || lower.contains("female player")
         || lower.contains("women player");
-    let year_pattern = Regex::new(r"(?<!\d)(19\d{2}|20\d{2})\s*(?:[-–—]\s*(19\d{2}|20\d{2}))?").expect("static regex");
+    let year_pattern = Regex::new(r"\b(19\d{2}|20\d{2})\s*(?:[-–—]\s*(19\d{2}|20\d{2}))?").expect("static regex");
     let mut era = year_pattern.captures(prompt).and_then(|capture| {
         let start = capture.get(1)?.as_str().parse::<i32>().ok()?;
         let end = capture.get(2).and_then(|v| v.as_str().parse::<i32>().ok()).unwrap_or(start);
@@ -217,7 +241,7 @@ fn parse_intent(prompt: &str) -> QueryIntent {
     let club_pattern = Regex::new(
         r"(?i)(?:игроки|игроков|футболисты|футболистки|footballers|players)\s+(?:клуба\s+|of\s+)?([\p{L}\p{N} .'-]{2,60})"
     ).expect("static regex");
-    let club_query = quoted_club_pattern.captures(prompt).and_then(|capture| capture.get(1))
+    let club_query_raw = quoted_club_pattern.captures(prompt).and_then(|capture| capture.get(1))
         .map(|value| value.as_str().trim().to_owned())
         .filter(|value| !value.is_empty())
         .or_else(|| club_pattern.captures(prompt).and_then(|capture| capture.get(1))
@@ -250,6 +274,7 @@ fn parse_intent(prompt: &str) -> QueryIntent {
             (tail.len() >= 3 && tail.len() <= 60).then_some(tail.to_owned())
         });
 
+    let club_query = club_query_raw.map(|value| canonical_club_name(&value));
     let constrained = !country_codes.is_empty()
         || position.is_some()
         || category.is_some()
