@@ -1,5 +1,6 @@
 mod forecast_pipeline;
 mod football_ingestion;
+mod espn_ingestion;
 mod market_value;
 mod profile_backfill;
 mod supabase;
@@ -37,6 +38,7 @@ struct ApiState {
     wikidata: WikidataClient,
     supabase: Option<SupabaseRest>,
     football_ingestion: Option<football_ingestion::FootballIngestion>,
+    espn_ingestion: Option<espn_ingestion::EspnIngestion>,
 }
 
 #[derive(Serialize)]
@@ -56,6 +58,7 @@ async fn source_status(State(state): State<ApiState>) -> Json<Value> {
         "wikidata": { "configured": true, "api_base_url": "https://www.wikidata.org/w/api.php" },
         "juice": { "configured": state.juice_api_key.is_some(), "base_url": "https://api.tryjuice.ai/v1" },
         "the_odds_api": { "configured": state.football_ingestion.is_some() },
+        "espn": { "configured": state.espn_ingestion.is_some(), "base_url": "https://site.api.espn.com/apis/site/v2/sports/soccer" },
         "supabase": {
             "configured": state.supabase.is_some()
         }
@@ -188,6 +191,40 @@ async fn football_fixture_ingestion(
         Some(other) => return Err((StatusCode::BAD_REQUEST, format!("unsupported fixture action: {other}"))),
     };
     result.map(Json).map_err(|error| (StatusCode::BAD_GATEWAY, error))
+}
+
+#[derive(Deserialize)]
+struct NationalIngestionRequest {
+    #[serde(default)]
+    mode: Option<String>,
+}
+
+async fn espn_club_scores(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    let ingestion = state.espn_ingestion.as_ref()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "Supabase is not configured on the Rust API".into()))?;
+    ingestion.refresh_club_scores().await
+        .map(Json).map_err(|error| (StatusCode::BAD_GATEWAY, error))
+}
+
+async fn espn_national_fixtures(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(request): Json<NationalIngestionRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    require_internal(&headers, &state)?;
+    let ingestion = state.espn_ingestion.as_ref()
+        .ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, "Supabase is not configured on the Rust API".into()))?;
+    let scores_only = match request.mode.as_deref() {
+        Some("scores") => true,
+        Some("calendar") | None => false,
+        Some(other) => return Err((StatusCode::BAD_REQUEST, format!("unsupported ESPN national mode: {other}"))),
+    };
+    ingestion.refresh_national(scores_only).await
+        .map(Json).map_err(|error| (StatusCode::BAD_GATEWAY, error))
 }
 
 #[derive(Deserialize)]
@@ -405,6 +442,10 @@ fn build_state() -> Result<ApiState, Box<dyn std::error::Error>> {
         ),
         _ => None,
     };
+    let espn_ingestion = match supabase.as_ref() {
+        Some(db) => Some(espn_ingestion::EspnIngestion::new(db.clone()).map_err(std::io::Error::other)?),
+        None => None,
+    };
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(60))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
@@ -426,6 +467,7 @@ fn build_state() -> Result<ApiState, Box<dyn std::error::Error>> {
         juice_api_key,
         supabase,
         football_ingestion,
+        espn_ingestion,
         http,
         soccerwiki: SoccerWikiClient::new(contact.as_deref()).map_err(std::io::Error::other)?,
         transfermarkt: TransfermarktClient::new(contact.as_deref()).map_err(std::io::Error::other)?,
@@ -454,6 +496,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/v1/internal/providers/wikidata/search", get(wikidata_search))
         .route("/api/v1/internal/forecasts/train-evaluate", post(forecast_train_evaluate))
         .route("/api/v1/internal/collectors/fixtures", post(football_fixture_ingestion))
+        .route("/api/v1/internal/collectors/espn/club-scores", post(espn_club_scores))
+        .route("/api/v1/internal/collectors/espn/national-fixtures", post(espn_national_fixtures))
         .route("/api/v1/internal/forecasts/cycle", post(forecast_cycle))
         .route("/api/v1/internal/collectors/transfermarkt/market-values", post(transfermarkt_market_value_refresh))
         .route("/api/v1/internal/profile-backfill/process", post(profile_backfill_process))
