@@ -12,17 +12,24 @@ The old project already contains tested Python collectors and Supabase SQL/RPC l
 
 | Area | Rust implementation | Current boundary |
 |---|---|---|
-| SoccerWiki countries/clubs | HTML parsers + async HTTP client | Fetches source pages; no durable crawl cursor or DB write worker yet |
-| SoccerWiki squads | Measured seven-column roster parser, deduplicated PID | Does not yet persist/associate roster rows |
-| SoccerWiki player details | Labeled profile fields, birth date, height/weight, foot, nation and image guard | Does not yet run a backfill queue or apply source-priority RPC |
-| Transfermarkt market value | TMAPI market-value-history parser with actual date | No DB persistence / refresh schedule yet |
-| Transfermarkt seasonal stats | Validated match-level payload aggregation by season/competition/club | No player passport batch lookup, transfer history storage or write queue yet |
-| Transfermarkt portrait | Legacy-compatible regional fallback, OG/Twitter and nested profile-image/srcset parsing, placeholder allowlist, image-content verification; 403/429/202-empty/challenge/unknown-layout remain retryable | DB photo fill worker/read-after-write still must be ported to Rust |
-| Wikidata | Claims, labels, sitelinks, P106 footballer guard, P2446, P18, P154 | Search candidate is validated by occupation; persistent cache/upsert not yet connected |
-| Forecast mathematics | H/D/A ridge + interpretable venue model; chronological 60/20/20; held-out metrics | No persistent model registry, prediction creation, grading, calibration, virtual settlement or job schedule yet |
-| Juice design proxy | API-side generation create/status routes, with server-held key and internal token | Runtime endpoint/key availability not verified from deployed service |
-| Presentation | Ivory paper style system and authored vector football motif | New artwork uses inline vector drawing; no uploaded source photo included |
+| Server-side PostgREST | `crates/api/src/supabase.rs` | Server-only API adapter; supports legacy JWT service keys and new `sb_secret_*` keys without sending non-JWT secrets as Bearer |
+| Profile backfill | `crates/api/src/profile_backfill.rs` | Claims the existing leased queue, handles `photo_qid`, `photo_tm`, `photo_sw`, `season_stats`, calls the existing finish RPC and keeps transient failures distinct from true no-data |
+| SoccerWiki squads | `refresh_soccerwiki_country` | Live country index and squad pages, bounded per-country batches, fresh-club skip, existing transactional squad RPC, then current-club/link/rating RPCs |
+| SoccerWiki player details | `refresh_soccerwiki_player_details` | Fetches un-read player detail pages and writes through `apply_soccerwiki_details`; country-by-country resumable global schedule remains to be wired |
+| SoccerWiki portraits | `run_photo_sw` | Linked identity, name/birth-date guard, source CDN allowlist, image MIME/reachability, fill-if-empty and read-after-write |
+| Transfermarkt portraits | `run_photo_tm` + `TransfermarktClient::portrait` | Regional fallback, source/CDN allowlists, challenge/403/429/empty-202 handling; finish RPC applies the production circuit-breaker semantics |
+| Transfermarkt seasonal stats | `run_season_stats` | Match-level performance aggregation by season/competition/club, transactional `apply_player_season_stats`, read-after-write |
+| Transfermarkt market value | `crates/api/src/market_value.rs` | Bounded candidate rotation, top-value cohort with 20-hour recheck guard, source-dated values only, valid no-value checkpoint, batched `apply_card_market_values`, read-after-write |
+| Transfermarkt transfers / passport / club squads / crests | Not yet ported | Client supports market value, performance and portrait; these other endpoints and their DB refresh semantics remain outstanding |
+| Wikidata entity and portrait | `providers/wikidata.rs` + `run_photo_qid` | QID entity reads, P106 footballer guard, deprecated-claim filtering, P2446/P18/P154, labels/sitelinks, Commons image and fill-if-empty |
+| Wikidata bulk ID resolver | Partial | Entity lookup and candidate search exist; full card-wide QID resolution, P27→P297 country resolution, batch conflict audit and resumable enrichment remain outstanding |
+| Forecast math and persistent cycle | `crates/football-data/src/forecast.rs`; `crates/api/src/forecast_pipeline.rs` | Legacy-compatible ridge + venue model, chronological split, raw confidence, Platt calibration with Brier baseline, grade RPC, model store/reload, create-only upcoming picks with read-after-write |
+| Forecast history / duel / settlement | Partial | Live picks can be created and graded; historical backfill, model duel tables, virtual bankroll settlement and complete UI/report parity are outstanding |
+| Juice design proxy | API-side generation create/status routes | Server-held key and internal token; runtime endpoint/key presence remains unverified |
+| Browser presentation | Leptos/WASM editorial interface | User-requested redundant brand labels and explanatory block removed; preview has not yet been rebuilt at the latest Rust PR head |
 
+All internal collector routes are protected by `x-sherlock-internal-token`. The Edge Functions remain ACTIVE; the Rust handlers have not yet taken over production schedules.
+ 
 ## Legacy contracts that must survive
 
 - SoccerWiki: country index → country page → club squad page → individual player detail. Squad row columns are interpreted only when the observed seven-column structure is present. A zero-row parse after successful HTTP response is a parser/schema warning, not silently "no players".
@@ -47,27 +54,12 @@ The compatibility RPC still serves the currently deployed queue worker. The full
 
 ## Outstanding blocking implementation
 
-1. Database layer and migrations compatible with the new Rust application and the existing Sherlock Supabase project:
-   - tables/contracts for provider snapshots, profile backfill jobs, external IDs, season stats, model versions and immutable predictions;
-   - safe RPCs for batch upsert, source provenance and photo fill-if-empty;
-   - RLS and service-role-only worker functions with explicit grants;
-   - migration tests against a disposable database.
-2. Persistent collectors:
-   - full SoccerWiki crawl with continuation cursor/checkpoints, bounded requests, retry/backoff, failure/no-data distinction;
-   - roster linking by exact club-scoped identity and ambiguity guards;
-   - profile detail enrichment and safe birthday/photo writes;
-   - Transfermarkt passport/market value/stats/transfers/photo refresh, batched provider requests and read-after-write verification;
-   - Wikidata QID resolver/cache, P2446 association and unique-conflict reports.
-3. Backfill orchestration:
-   - enqueue source-specific work; fair leased claims (SKIP LOCKED semantics), no-starvation cursor, bounded attempts;
-   - succeeded, no_data, transient retry and terminal failure are distinct;
-   - mark succeeded only after database read-after-write verification;
-   - recover expired leases and preserve audit evidence.
-4. Forecast service:
-   - port Platt calibration and evaluation (Brier/log loss), model registry and versioned parameters;
-   - pre-kickoff features + odds snapshots, immutable picks, grading and idempotent settlement;
-   - chronological backtests and model report endpoints.
-5. Port remaining Edge Functions and scheduled workflows, then connect every user-facing page to real Rust APIs and persisted data.
+1. **Runtime and schedules**: deploy the Rust API with `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (or legacy server key), and `SHERLOCK_INTERNAL_TOKEN`; add bounded scheduled invocations for profile queue, per-country SoccerWiki crawl, market-value refresh and forecast cycle. These jobs are not yet scheduled by this branch.
+2. **Profile completeness**: resumable world-wide SoccerWiki country cursor, manager crawl, re-read stale player detail, translation/alias identity matching, and full queue/lease recovery integration tests.
+3. **Transfermarkt completeness**: player passport bulk endpoint, transfer history, club/competition dictionaries, club squads/crests, per-match stats refresh/checkpoints and current-club/transfer reconciliation.
+4. **Wikidata completeness**: card-wide resolver/cache and batch enrichment, QID conflict reporting, P27 country batching through P297, and club identity/logo persistence.
+5. **Remaining live Edge Functions**: fixture/scores/national/odds ingestion, digest/news/video, smart-deck builder/editorial, live-streams, assistant bot, Telegram payment, LiveKit/voice, amateur-logo, and their authentication/provider secrets.
+6. **Release verification**: disposable Postgres integration and RLS/security checks, live provider probes, write/reload/retry evidence, scheduler overlap tests, front-end browser journeys and exact-candidate-SHA CI. No production switch has been made.
 
 ## Security / release boundary
 
