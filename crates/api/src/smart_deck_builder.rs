@@ -115,7 +115,21 @@ fn tokens(value: &str) -> BTreeSet<String> {
 }
 
 fn club_tokens(value: &str) -> BTreeSet<String> {
-    tokens(value).into_iter()
+    let normalized = normalize(value);
+    let canonical = match normalized.as_str() {
+        "реала" | "реал" | "реал мадрид" | "real" | "real madrid" => "real madrid",
+        "барселоны" | "барселона" | "barca" | "barcelona" => "barcelona",
+        "арсенала" | "арсенал" | "arsenal" => "arsenal",
+        "ливерпуля" | "ливерпуль" | "liverpool" => "liverpool",
+        "челси" | "chelsea" => "chelsea",
+        "баварии" | "бавария" | "bayern" | "bayern munich" => "bayern munich",
+        "милана" | "милан" | "milan" | "ac milan" => "milan",
+        "интера" | "интер" | "inter" | "inter milan" => "inter milan",
+        "ювентуса" | "ювентус" | "juventus" => "juventus",
+        "манчестер юнайтед" | "man utd" | "manchester united" => "manchester united",
+        _ => normalized.as_str(),
+    };
+    tokens(canonical).into_iter()
         .filter(|token| !["fc", "cf", "afc", "sc", "pfc", "club", "football", "the"].contains(&token.as_str()))
         .collect()
 }
