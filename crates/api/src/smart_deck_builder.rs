@@ -80,7 +80,7 @@ fn query(items: &[(&str, String)]) -> Vec<(String, String)> {
 }
 
 fn clean(value: Option<&str>, max_chars: usize) -> String {
-    value.unwrap_or("").replace(['<', '>'], "").trim().chars().take(max_chars).collect()
+    value.unwrap_or("").replace('<', "").replace('>', "").trim().chars().take(max_chars).collect()
 }
 
 fn clamp_target(value: Option<usize>) -> usize {
@@ -213,15 +213,40 @@ fn parse_intent(prompt: &str) -> QueryIntent {
         let start = prefix * 100 + digit * 10;
         era = Some((start, start + 9));
     }
+    let quoted_club_pattern = Regex::new(r#"(?i)(?:клуба|club|of)\s+[«"']([^»"']{2,60})[»"']"#).expect("static regex");
     let club_pattern = Regex::new(
-        r#"(?i)(?:игроки|игроков|футболисты|футболистки|footballers|players)\s+(?:клуба\s+|of\s+)?[«"']?([\p{L}\p{N} .'-]{2,60})"#
+        r"(?i)(?:игроки|игроков|футболисты|футболистки|footballers|players)\s+(?:клуба\s+|of\s+)?([\p{L}\p{N} .'-]{2,60})"
     ).expect("static regex");
-    let club_query = club_pattern.captures(prompt).and_then(|capture| capture.get(1))
-        .map(|value| value.as_str().trim().trim_end_matches(" в").trim().to_owned())
+    let club_query = quoted_club_pattern.captures(prompt).and_then(|capture| capture.get(1))
+        .map(|value| value.as_str().trim().to_owned())
         .filter(|value| !value.is_empty())
+        .or_else(|| club_pattern.captures(prompt).and_then(|capture| capture.get(1))
+            .map(|value| value.as_str().split(|ch: char| matches!(ch, '?' | '!' | '.' | ',')).next().unwrap_or("").trim().trim_end_matches(" в").trim().to_owned())
+            .filter(|value| !value.is_empty()))
+        .or_else(|| {
+            let aliases = [
+                "Реала", "Реал Мадрид", "Real Madrid", "Барселоны", "Барселона", "Barcelona",
+                "Манчестер Юнайтед", "Manchester United", "Арсенала", "Арсенал", "Arsenal",
+                "Ливерпуля", "Ливерпуль", "Liverpool", "Челси", "Chelsea", "Баварии", "Bayern Munich",
+                "Милана", "AC Milan", "Интера", "Inter Milan", "Ювентуса", "Juventus",
+            ];
+            aliases.iter().find(|alias| lower.contains(&normalize(alias))).map(|alias| {
+                match *alias {
+                    "Реала" => "Реал Мадрид".to_owned(),
+                    "Барселоны" => "Барселона".to_owned(),
+                    "Арсенала" => "Арсенал".to_owned(),
+                    "Ливерпуля" => "Ливерпуль".to_owned(),
+                    "Баварии" => "Бавария".to_owned(),
+                    "Милана" => "Милан".to_owned(),
+                    "Интера" => "Интер".to_owned(),
+                    "Ювентуса" => "Ювентус".to_owned(),
+                    other => other.to_owned(),
+                }
+            })
+        })
         .or_else(|| {
             let at = lower.find(" for ").or_else(|| lower.find("из "))?;
-            let tail = prompt.get(at + 4..)?.split(['?', '!', '.', ',']).next()?.trim();
+            let tail = prompt.get(at + 4..)?.split(|ch: char| matches!(ch, '?' | '!' | '.' | ',')).next()?.trim();
             (tail.len() >= 3 && tail.len() <= 60).then_some(tail.to_owned())
         });
 
@@ -762,6 +787,8 @@ mod tests {
         let women = parse_intent("best women football players from Brazil");
         assert!(women.women);
         assert!(women.country_codes.contains(&"BR".to_owned()));
+        let legends = parse_intent("Легенды Реала");
+        assert_eq!(legends.club_query.as_deref(), Some("Реал Мадрид"));
     }
 
     #[test]
@@ -786,6 +813,7 @@ mod tests {
         assert!(matches_historical_stint(&card, "Arsenal FC", Some((2009, 2010))));
         assert!(!matches_historical_stint(&card, "Arsenal FC", Some((2014, 2015))));
         assert!(!matches_historical_stint(&card, "Chelsea", None));
+        assert!(matches_historical_stint(&card, "Arsenal FC", None));
     }
 
     #[test]
