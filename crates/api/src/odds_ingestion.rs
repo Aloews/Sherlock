@@ -433,7 +433,7 @@ fn outcome_key(market: &str, outcome: &Outcome, home: &str, away: &str) -> Optio
             else { None }
         }
         "double_chance" => {
-            let compact = normalized.replace(' ', "_").replace('/', "_").replace('-', "_");
+            let compact = normalized.replace([' ', '/', '-'], "_");
             if ["home_or_draw", "1x", "home_draw"].contains(&compact.as_str())
                 || normalized == format!("{} or draw", home.to_ascii_lowercase())
             {
@@ -452,7 +452,7 @@ fn outcome_key(market: &str, outcome: &Outcome, home: &str, away: &str) -> Optio
         }
         "correct_score" => {
             let compact = normalized.replace(':', "-").replace(' ', "");
-            let Some((home_goals, away_goals)) = compact.split_once('-') else { return None };
+            let (home_goals, away_goals) = compact.split_once('-')?;
             if !home_goals.is_empty() && !away_goals.is_empty()
                 && home_goals.len() <= 3 && away_goals.len() <= 3
                 && home_goals.chars().all(|ch| ch.is_ascii_digit())
