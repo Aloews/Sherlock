@@ -1,60 +1,105 @@
 {
-  "version": 2,
-  "description": "Ordered bounded tasks for Sherlock Historical World Simulation. The autonomous planner must follow docs/MAP.md and docs/PRODUCT_CONCEPT.md. The first persistent material-world vertical slice takes priority over legacy football parity.",
+  "version": 3,
+  "description": "Ordered bounded tasks for finishing Sherlock Scholes as the real-world football product in the Rust workspace. Follow docs/MAP.md and docs/FOOTBALL_DATA_PORT.md. Historical world simulation is not the product priority.",
   "tasks": [
     {
-      "id": "WORLD-001",
-      "title": "Add geographic locations and settlement placement",
-      "objective": "Introduce canonical geographic locations with stable IDs, names, resource-bearing stocks and optional ecological capacities. Link settlements to locations without duplicating resource state. Preserve deterministic ordering and validate missing or mismatched references. Keep the domain pure Rust in sherlock-world-core.",
+      "id": "FD-PROVIDER-001",
+      "title": "Complete SoccerWiki persistent collector",
+      "objective": "Port the legacy SoccerWiki country/club/squad/detail crawler to Rust and persist results through additive, contract-tested Postgres RPCs. Preserve seven-column parser contract, strict source host, rate limits, continuation cursors, retry classification, and explicit parse-vs-empty-vs-network-failure outcomes.",
       "acceptance": [
-        "A world can contain multiple locations and at least two settlements linked to distinct or shared locations.",
-        "Resource deposits have explicit per-tick regeneration and optional capacity; invalid stock/capacity states are rejected.",
-        "Adding an invalid location or settlement is atomic and leaves the world unchanged.",
-        "Tests cover duplicate IDs, missing location references, deterministic serialization and resource-capacity boundaries."
+        "Full country index can be walked with stable resumable cursor and bounded batches.",
+        "Club roster writes are atomic/idempotent and duplicate PIDs are deduplicated.",
+        "Card linking is exact and scoped to current club; ambiguous names are not linked.",
+        "Player detail preserves missing fields and fills born_on/photos only according to source priority.",
+        "Integration tests use a disposable Postgres database; no production project fallback."
       ]
     },
     {
-      "id": "WORLD-002",
-      "title": "Define versioned causal commands and event envelopes",
-      "objective": "Replace ad hoc event payload assumptions with a versioned, typed causal envelope that records event ID/order, world tick, actor, command/cause, affected entity IDs, ruleset version and evidence provenance category. Preserve deterministic serialization and compatibility for the current prototype where feasible.",
+      "id": "FD-PROVIDER-002",
+      "title": "Complete Transfermarkt collectors",
+      "objective": "Port the legacy Transfermarkt TMAPI market-value, passport, match-level seasonal stats, transfers, and photo workers. Preserve provider IDs, source dates, retry semantics, value guards, batch transactions and photo priority.",
       "acceptance": [
-        "Every material world mutation emits a typed versioned event with actor, cause, tick and affected entities.",
-        "Historical source facts, derived estimates, model assumptions and generated outcomes are distinct types.",
-        "Event ordering is stable and validated; malformed or unsupported event versions fail explicitly.",
-        "Tests cover serialization, invalid envelopes, deterministic event ordering and atomic failure."
+        "Market value parser preserves source determined date and distinguishes no value from request/schema error.",
+        "Season stats aggregate match-level performance by actual season, competition and club IDs.",
+        "Transfer history and player passport are persisted with source provenance.",
+        "Portrait fetch rejects placeholders and verifies reachable image bytes before fill-if-empty write.",
+        "Read-after-write confirms each stored batch; all jobs are idempotent."
       ]
     },
     {
-      "id": "WORLD-003",
-      "title": "Implement deterministic command replay",
-      "objective": "Add a typed world command sequence and replay engine that reconstructs the same state and event history from a known initial snapshot, ruleset version and ordered commands. Reject invalid commands without partially mutating state. Do not claim randomness is implemented merely because a seed is stored.",
+      "id": "FD-PROVIDER-003",
+      "title": "Complete Wikidata identity and asset bridge",
+      "objective": "Port batched entity/claim resolution, verified footballer P106, QID cache, P2446 Transfermarkt bridge, P18/P154 images, P27 single-citizenship ISO resolution and all Wikipedia language sitelinks.",
       "acceptance": [
-        "A fixed initial state and command sequence produce byte-stable canonical snapshots across repeated runs.",
-        "Replay rejects invalid commands and leaves the last committed state unchanged.",
-        "Event sequence and resulting state are compared in regression tests.",
-        "Tests cover replay after multiple ticks, trade, invalid command and overflow."
+        "Claims with deprecated rank are ignored.",
+        "Search candidates are accepted only after P106 footballer verification.",
+        "Multiple citizenship claims do not pick a country arbitrarily.",
+        "Unique QID/TM conflicts are reported without losing unrelated rows in a batch.",
+        "Image URLs use Commons file paths and are never written over a verified existing portrait."
       ]
     },
     {
-      "id": "WORLD-004",
-      "title": "Expose versioned world lifecycle API",
-      "objective": "Add typed Axum /api/v1 world endpoints for creating, reading and advancing a simulation through the world-core command boundary. Retain /healthz, use stable machine-readable errors, and do not use fixtures or browser local storage as authoritative world state.",
+      "id": "FD-QUEUE-001",
+      "title": "Port fair profile-backfill worker",
+      "objective": "Implement the full profile backfill execution loop in Rust over Postgres, preserving the existing RPC contract initially, with leases, fair task-type rotation, bounded retries, no_data vs transient errors, provider-level circuit breakers/cooldowns, lease recovery and read-after-write verification. Retire the existing Python/GitHub Actions worker only after the Rust worker passes the same compatibility and restart tests.",
       "acceptance": [
-        "API routes are versioned and compose with the existing health route.",
-        "Create/read/advance requests use typed contracts and call sherlock-world-core rather than reimplementing rules.",
-        "Invalid commands return stable error codes without leaking internals or partially changing state.",
-        "Router tests cover successful create/read/advance, missing world and domain validation errors."
+        "Concurrent claims use row locks/skip-locked semantics and never return one job twice.",
+        "Task types cannot starve behind high-priority photo jobs.",
+        "Only verified writes finish as succeeded; source-confirmed absence is no_data; transient errors retry.",
+        "Expired running leases recover; max attempts lead to terminal failed state with error evidence.",
+        "Worker integration tests verify durable state across restart/reload.",
+        "Provider HTTP 403/429, empty 202, 5xx, challenge, changed HTML layout and transport failures are distinct retryable outcomes; none is silently recorded as no_data.",
+        "Provider-wide failures open an exponential bounded circuit; already leased jobs do not extend an active cooldown; a successful valid profile response resets the circuit.",
+        "The claim function limits each provider probe batch and preserves other sources' fair queue progress.",
+        "Expired Transfermarkt photo jobs retain prior error text in provider_previous_error, keep prior attempts, and receive only a bounded additional retry budget under an open source circuit.",
+        "The production queue preserves fair work for SoccerWiki/Wikidata/season-stat jobs while Transfermarkt is cooling down; no provider-wide HTTP outage is mislabeled no_data."
       ]
     },
     {
-      "id": "WORLD-005",
-      "title": "Persist world snapshots and causal events in PostgreSQL",
-      "objective": "Add additive PostgreSQL migrations and a persistence adapter for world snapshots and append-only event history. Define ownership boundaries and transaction/idempotency behavior. Use disposable test databases or explicit opt-in integration tests; never connect to or alter the legacy production Supabase project.",
+      "id": "FD-FORECAST-001",
+      "title": "Port full H/D/A forecast pipeline",
+      "objective": "Finish train/evaluate/predict/grade/calibrate/settle pipeline using the legacy model contracts, chronological windows, immutable pre-kickoff predictions and audit ledger.",
       "acceptance": [
-        "A world snapshot and its event history round-trip through PostgreSQL without loss.",
-        "Mutating commands persist state and events in one transaction and are idempotent under a stable command ID.",
-        "Migrations are additive, versioned and tested against a disposable database.",
-        "Integration tests require an explicit test database URL and never fall back to production credentials or endpoints."
+        "H/D/A ridge and interpretable model match legacy pure-function contract on a fixed reference dataset.",
+        "Train/validation/test split is chronological 60/20/20; hyperparameters use validation only.",
+        "Raw margins are never labelled as probabilities; Platt calibration reports Brier/log-loss vs baseline.",
+        "Prediction records are immutable after made_at and only use features known pre-kickoff.",
+        "Grade and virtual settlement are idempotent, replayable and never place real bets."
+      ]
+    },
+    {
+      "id": "FD-EDGE-001",
+      "title": "Port remaining Supabase Edge Functions and schedules",
+      "objective": "Inventory and port all 14 currently deployed Supabase Edge Functions plus any legacy handlers still required by the app. Preserve external payloads, permissions, quotas, dedupe, retry, scheduled invocation and provenance contracts. See docs/EDGE_FUNCTION_INVENTORY.md.",
+      "acceptance": [
+        "Parity matrix includes every live deployed function with deployed version, verify_jwt mode, referenced secrets, request/response contract and Rust replacement evidence.",
+        "Port football-fixtures, football-scores-espn, football-national, football-odds, football-digest, digest-summary, smart-deck-builder, smart-deck-editorial, assistant-bot, tg-pay, live-streams, livekit-token, amateur-logo and product-factory-llm-proxy.",
+        "Every live function's scheduled invocations, external webhooks, auth mode and helper modules are preserved in tested Rust job/API replacements or explicit retained integrations.",
+        "Secrets remain server-side; functions with verify_jwt=false gain equivalent explicit application-level authentication before any production switch.",
+        "No endpoint is marked complete without API, DB, auth, provider, scheduler and browser journey evidence."
+      ]
+    },
+    {
+      "id": "FD-UI-001",
+      "title": "Connect product screens to real Rust APIs",
+      "objective": "Replace unavailable placeholders in player, club, match, statistics, forecast, fantasy and news screens with real API-backed loading/empty/error/success states, responsive editorial UI and database reload behavior.",
+      "acceptance": [
+        "No mocks or fictional Dynasty facts appear as real football data.",
+        "Every displayed factual value carries source/time where applicable.",
+        "All screens handle loading, unavailable, stale and error states distinctly.",
+        "Browser tests cover primary navigation and end-to-end read flows."
+      ]
+    },
+    {
+      "id": "FD-RELEASE-001",
+      "title": "Adversarial end-to-end and production readiness verification",
+      "objective": "Verify exact-head CI, disposable database migrations, provider smoke tests, RLS, auth, worker retries/recovery, data provenance and browser end-to-end flows before any production switch.",
+      "acceptance": [
+        "Exact candidate SHA has clean fmt/clippy/tests/WASM/browser build.",
+        "Disposable PostgreSQL integration tests cover transaction rollback and reload.",
+        "RLS/advisor and authorization tests show no data leakage or client access to worker tables.",
+        "Provider request/parse/write/read-after-write evidence recorded.",
+        "Production switch and destructive operations remain disabled until explicit approval."
       ]
     }
   ]
