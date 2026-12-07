@@ -8,15 +8,16 @@ use hmac::{Hmac, Mac};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sha2::Sha256;
-use std::collections::BTreeMap;
-use url::form_urlencoded;
 use sherlock_api::{AppState, MIGRATOR, connect_pool, router};
+use sqlx::postgres::PgPoolOptions;
+use std::collections::BTreeMap;
+use tower::ServiceExt;
+use url::form_urlencoded;
 use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt;
 
 const API_TOKEN: &str = "ci-world-test-token";
 const TELEGRAM_BOT_TOKEN: &str = "ci-world-telegram-bot-token";
-
 
 fn signed_telegram_init_data(bot_token: &str, user_id: i64) -> String {
     type HmacSha256 = Hmac<Sha256>;
@@ -38,7 +39,10 @@ fn signed_telegram_init_data(bot_token: &str, user_id: i64) -> String {
     let secret_key = secret_mac.finalize().into_bytes();
     let mut data_mac = HmacSha256::new_from_slice(&secret_key).unwrap();
     data_mac.update(data_check_string.as_bytes());
-    let hash = data_mac.finalize().into_bytes().iter()
+    let hash = data_mac
+        .finalize()
+        .into_bytes()
+        .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
     fields.insert("hash".into(), hash);
@@ -65,10 +69,20 @@ async fn call_telegram(
     if let Some(key) = idempotency_key {
         builder = builder.header("Idempotency-Key", key);
     }
-    let request = builder.body(Body::from(body.to_string())).expect("Telegram request");
-    let response = app.oneshot(request).await.expect("Telegram router response");
+    let request = builder
+        .body(Body::from(body.to_string()))
+        .expect("Telegram request");
+    let response = app
+        .oneshot(request)
+        .await
+        .expect("Telegram router response");
     let status = response.status();
-    let bytes = response.into_body().collect().await.expect("Telegram body").to_bytes();
+    let bytes = response
+        .into_body()
+        .collect()
+        .await
+        .expect("Telegram body")
+        .to_bytes();
     let value = if bytes.is_empty() {
         Value::Null
     } else {
@@ -210,7 +224,7 @@ async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
         "POST",
         "/api/v1/worlds",
         Some("world-create-0001"),
-        create_body,
+        create_body.clone(),
         API_TOKEN,
     )
     .await;
@@ -425,7 +439,7 @@ async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
     assert_eq!(unauthorized_status, StatusCode::UNAUTHORIZED);
 
     let (list_status, listed) = call(
-        second_app,
+        second_app.clone(),
         "GET",
         "/api/v1/worlds",
         None,
@@ -441,7 +455,6 @@ async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
             .iter()
             .any(|world| world["id"] == world_id)
     );
-
 
     let first_user_init = signed_telegram_init_data(TELEGRAM_BOT_TOKEN, 52_001);
     let (telegram_create_status, telegram_created) = call_telegram(
@@ -508,12 +521,20 @@ async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
     )
     .await;
     assert_eq!(telegram_list_status, StatusCode::OK);
-    assert!(telegram_list.as_array().unwrap().iter().any(|world| {
-        world["id"] == telegram_world_id
-    }));
-    assert!(!telegram_list.as_array().unwrap().iter().any(|world| {
-        world["id"] == world_id
-    }));
+    assert!(
+        telegram_list
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|world| { world["id"] == telegram_world_id })
+    );
+    assert!(
+        !telegram_list
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|world| { world["id"] == world_id })
+    );
 
     let invalid_init_status = call_invalid_telegram_with_bearer(
         second_app.clone(),
