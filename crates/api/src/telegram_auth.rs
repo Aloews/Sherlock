@@ -86,6 +86,7 @@ fn decode_hash(value: &str) -> Result<Vec<u8>, TelegramAuthError> {
 #[cfg(test)]
 mod tests {
     use super::{HmacSha256, TelegramAuthError, verify_init_data_at};
+    use hmac::Mac;
     use std::collections::BTreeMap;
     use url::form_urlencoded;
 
@@ -108,7 +109,10 @@ mod tests {
         let secret_key = secret_mac.finalize().into_bytes();
         let mut data_mac = HmacSha256::new_from_slice(&secret_key).unwrap();
         data_mac.update(data_check_string.as_bytes());
-        let hash = data_mac.finalize().into_bytes().iter()
+        let hash = data_mac
+            .finalize()
+            .into_bytes()
+            .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
         fields.insert("hash".into(), hash);
