@@ -27,20 +27,26 @@ fn verify_init_data_at(
     }
     let mut fields = BTreeMap::<String, String>::new();
     for (key, value) in form_urlencoded::parse(init_data.as_bytes()) {
-        if key.is_empty() || fields.insert(key.into_owned(), value.into_owned()).is_some() {
+        if key.is_empty()
+            || fields
+                .insert(key.into_owned(), value.into_owned())
+                .is_some()
+        {
             return Err(TelegramAuthError::Invalid);
         }
     }
     let supplied_hash = decode_hash(
-        fields.remove("hash").as_deref().ok_or(TelegramAuthError::Invalid)?,
+        fields
+            .remove("hash")
+            .as_deref()
+            .ok_or(TelegramAuthError::Invalid)?,
     )?;
     let auth_date = fields
         .get("auth_date")
         .and_then(|value| value.parse::<i64>().ok())
         .filter(|value| *value > 0)
         .ok_or(TelegramAuthError::Invalid)?;
-    if auth_date > now_unix.saturating_add(30)
-        || now_unix.saturating_sub(auth_date) > 24 * 60 * 60
+    if auth_date > now_unix.saturating_add(30) || now_unix.saturating_sub(auth_date) > 24 * 60 * 60
     {
         return Err(TelegramAuthError::Invalid);
     }
@@ -77,8 +83,7 @@ fn decode_hash(value: &str) -> Result<Vec<u8>, TelegramAuthError> {
     (0..value.len())
         .step_by(2)
         .map(|index| {
-            u8::from_str_radix(&value[index..index + 2], 16)
-                .map_err(|_| TelegramAuthError::Invalid)
+            u8::from_str_radix(&value[index..index + 2], 16).map_err(|_| TelegramAuthError::Invalid)
         })
         .collect()
 }
