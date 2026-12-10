@@ -210,7 +210,7 @@ async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
         "POST",
         "/api/v1/worlds",
         Some("world-create-0001"),
-        create_body,
+        create_body.clone(),
         API_TOKEN,
     )
     .await;
@@ -425,7 +425,7 @@ async fn world_creation_tick_trade_snapshot_and_replay_are_durable() {
     assert_eq!(unauthorized_status, StatusCode::UNAUTHORIZED);
 
     let (list_status, listed) = call(
-        second_app,
+        second_app.clone(),
         "GET",
         "/api/v1/worlds",
         None,
