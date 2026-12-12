@@ -9,8 +9,8 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sha2::Sha256;
 use sherlock_api::{AppState, MIGRATOR, connect_pool, router};
-use std::collections::BTreeMap;
 use sqlx::postgres::PgPoolOptions;
+use std::collections::BTreeMap;
 use tower::ServiceExt;
 use url::form_urlencoded;
 
