@@ -817,6 +817,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                 return;
             };
             set_auth_data.set(Some(init_data.clone()));
+            set_campaign_creating.set(true);
             set_selected_detail.set(None);
             set_world_events.set(Vec::new());
             set_eligible_heirs.set(Vec::new());
@@ -859,7 +860,6 @@ pub fn DynastyCloudPanel() -> impl IntoView {
             if campaign_creating.get() {
                 return;
             }
-            set_campaign_creating.set(true);
             let payload = serde_json::json!({
                 "name": campaign_name.get(),
                 "mode": "sandbox",
