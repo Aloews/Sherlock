@@ -20,6 +20,22 @@ jobs:
   native:
     name: Format, lint and tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sherlock_world_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sherlock_world_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/sherlock_world_test
     steps:
       - uses: actions/checkout@v4
       - name: Install stable Rust
@@ -28,11 +44,13 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Check formatting
-        run: cargo fmt --package sherlock-world-core -- --check
+        run: cargo fmt --package sherlock-api --package sherlock-world-core -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Unit and integration tests
         run: cargo test --workspace --all-targets
+      - name: PostgreSQL-backed world persistence test
+        run: cargo test -p sherlock-api --test world_persistence -- --ignored
 
   wasm:
     name: WebAssembly compile

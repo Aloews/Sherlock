@@ -6,36 +6,39 @@ Deliver a persistent, inspectable simulation of human civilization in which ecol
 
 Authoritative concept: [PRODUCT_CONCEPT.md](PRODUCT_CONCEPT.md).
 
-## Current repository reality (2026-11-24)
+## Current repository reality (2026-12-04)
 
-The repository is a Rust-first rebuild, and the historical world engine is at an early domain-prototype stage. The current branch adds atomic settlement trade, integer treasury balances, per-tick resource regeneration with capacity limits, and snapshot serialization tests. These are domain foundations, not a playable or persistent civilization simulation:
-- Axum API currently exposes a health endpoint.
-- Leptos/WASM client contains local Alias and Football Dynasty experiences.
-- Dynasty saves in browser local storage; it is not a server-authoritative world simulation.
-- Current Dynasty teams/players and league simulation are fictional and deterministic.
-- `sherlock-world-core` now contains a deterministic tick prototype, food production/consumption, resource regeneration, settlement inventories, atomic bilateral trade, treasury balances and an in-memory causal event log.
-- The current world snapshot can be serialized and deserialized in a unit test; this is not PostgreSQL persistence, event sourcing, durable replay or multi-user ownership.
-- Geographic locations, explicit calendar/time scales, population cohorts, labor, production sites, logistics, pricing markets, evidence provenance, API integration and PostgreSQL persistence remain unimplemented.
-- README and MIGRATION_SCOPE describe the earlier football-product migration. They are not the new product north star and must be reconciled without deleting useful compatibility requirements.
+The repository is a Rust-first rebuild of the historical world simulation. The historical world domain is the product north star; football is a specialized optional sector.
 
-No production readiness or feature parity is implied by this map.
+- The world-core crate contains deterministic tick advancement, canonical geographic locations with integer microdegree coordinates, location-owned resource deposits, settlement-to-location links, once-per-location resource regeneration, atomic resource extraction, food production/consumption, inventories, integer treasury balances and atomic bilateral trade.
+- The Axum API is no longer only a health endpoint: it has a PostgreSQL-backed world API, snapshot storage, causal event records, idempotent commands and replay verification. The durable API slice is exercised against PostgreSQL 17 in CI.
+- The world API currently uses one configured Bearer operator identity. Multi-user identity, tenant provisioning, per-user UI access and deployment of a separate historical-world database are not complete.
+- The Leptos/WASM client still primarily hosts the local Alias and Football Dynasty experiences. There is not yet a world-creation/inspection client.
+- The Football Dynasty service is a separate fictional campaign engine and database/API. It must not be confused with real-world football facts or the historical world simulation.
+- The News page is an attributed football RSS feed. It is not a historical source/evidence archive.
+
+The durable API slice is real backend functionality, but it does not yet satisfy the first playable world milestone. Geographic resource locations, households/population cohorts, labor, production sites, transport/logistics, explicit multi-scale calendar, historical evidence imports, a secure end-user identity flow and a usable world UI remain unimplemented.
 
 ## Current world-engine implementation status
 
-The following code is present on the `feat/world-engine-agent-readiness` branch and must not be described as merged or production-ready until its PR is merged and exact-head CI is green:
+### Implemented in the current Rust branch (verify exact-head CI before claiming release acceptance)
 
-- `crates/world-core` is registered in the Cargo workspace.
-- Settlements have food production/consumption, resource deposits, inventories and integer treasury balances.
-- Tick advancement is deterministic for the same state and uses stable `BTreeMap` ordering.
-- Tick advancement and bilateral trade are atomic: failed validation or arithmetic leaves the original world unchanged.
-- Resource regeneration is explicitly per simulation tick and can be capped by an ecological capacity; no annual-to-tick conversion is claimed.
-- Trade transfers inventory and integer minor currency units and appends a causal `TradeExecuted` event.
-- Snapshot serialization round-trip is covered by a unit test.
+- The world-core crate provides deterministic tick advancement with stable BTreeMap ordering.
+- Settlement founding, production, consumption, resource regeneration, tick advancement and bilateral trade produce domain events.
+- Failed ticks and trades are atomic in the domain model. Trade uses integer minor currency units and validates treasury/inventory before committing.
+- The Axum API persists world snapshots, ordered event records and command receipts in the dedicated sherlock_world schema.
+- The initial API supports 2–12 settlements per world, owner-scoped (currently configured operator principal) list/read, one-tick advance, bilateral trade, event inspection and deterministic command replay verification.
+- Every mutation is transactional and idempotent. A repeated key/payload returns the stored receipt; a different payload under the same key returns conflict.
+- PostgreSQL integration CI verifies world creation, tick, trade, persisted event metadata, idempotency, replay equality, unauthorized access rejection and reload via a separate connection pool.
 
-**Not implemented yet:** canonical geography/location entities, versioned event envelopes, actor/command/provenance metadata, command replay, persistent API, PostgreSQL snapshots/event store, authentication/ownership, scenario creation UI, and a complete playable loop. The first milestone remains **in progress and unaccepted**.
+### Explicitly not accepted yet
 
-The autonomous Rust agent backlog is seeded with `WORLD-001` through `WORLD-005`. Its planner is aligned to this MAP and PRODUCT_CONCEPT so new tasks follow the world-simulation dependency order rather than the previous football migration backlog. Every iteration must pass exact-head Rust CI, WASM checks, tests, and an independent reviewer pass before another iteration is eligible.
-
+- The owner identity is a configured operator token, not a finished multi-user identity/tenant model.
+- No separate historical-world production database or world API deployment has been provisioned.
+- The browser has no historical-world creation, observer, inspector or intervention experience.
+- Household structures, demographic cohorts, labor, production sites, transport/logistics, market-clearing prices, multi-calendar scheduler and environment feedback remain unimplemented.
+- Historical evidence/provenance is currently marked as generated simulation provenance. No real historical facts have been imported or source-attributed in the world engine.
+- The first milestone is not accepted until the missing domain layers, secure identity, UI loop and independent end-to-end runtime evidence are complete.
 ## Product boundaries
 
 - The world engine is the source of truth for simulated state.
@@ -56,7 +59,8 @@ The autonomous Rust agent backlog is seeded with `WORLD-001` through `WORLD-005`
 - [ ] Add invariant/property-test harness and small deterministic reference world.
 
 ### W1 — First playable systemic vertical slice
-- [ ] Model geography/resource locations, resource stocks/flows, settlements and population cohorts.
+- [x] Model canonical geography/resource locations, location-owned resource stocks/flows, settlement links and once-per-tick resource regeneration.
+- [ ] Model settlements and population cohorts with household-level demography.
 - [ ] Model households, labor, production sites, goods, inventories, transport and trade.
 - [ ] Model treasury, ledger and prices with explicit accounting invariants.
 - [ ] Advance multiple ticks and generations; inspect causes and replay from seed.
