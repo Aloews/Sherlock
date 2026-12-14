@@ -726,6 +726,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
     let (selected_detail, set_selected_detail) = signal(None::<CampaignDetail>);
     let (notice, set_notice) = signal::<Option<String>>(None);
     let (api_url, set_api_url) = signal(api_base().unwrap_or_else(|| DEFAULT_API_URL.to_string()));
+    let (campaign_creating, set_campaign_creating) = signal(false);
     let (campaign_name, set_campaign_name) = signal("Новая династия".to_string());
     let (founder_name, set_founder_name) = signal("Александр".to_string());
     let (dynasty_name, set_dynasty_name) = signal("Дом Северных".to_string());
@@ -855,6 +856,10 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                 set_notice.set(Some("Telegram авторизация недоступна.".into()));
                 return;
             };
+            if campaign_creating.get() {
+                return;
+            }
+            set_campaign_creating.set(true);
             let payload = serde_json::json!({
                 "name": campaign_name.get(),
                 "mode": "sandbox",
@@ -882,6 +887,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
             let set_selected_id = set_selected_id;
             let set_selected_detail = set_selected_detail;
             let set_notice = set_notice;
+            let set_campaign_creating = set_campaign_creating;
             let set_world_events = set_world_events;
             let set_squad = set_squad;
             let set_starter_ids = set_starter_ids;
@@ -947,6 +953,7 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                     }
                     Err(error) => set_notice.set(Some(error)),
                 }
+                set_campaign_creating.set(false);
             });
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -1398,8 +1405,8 @@ pub fn DynastyCloudPanel() -> impl IntoView {
                         <option value="newcomer">"Новичок в футболе"</option>
                     </select>
                 </label>
-                <button type="button" class="dynasty-primary" on:click=create_campaign>
-                    "Создать облачную кампанию" <span>"→"</span>
+                <button type="button" class="dynasty-primary" on:click=create_campaign disabled=move || campaign_creating.get()>
+                    {move || if campaign_creating.get() { "Создаём кампанию…" } else { "Создать облачную кампанию" }} <span>"→"</span>
                 </button>
             </div>
             <div class="dynasty-cloud-list">
